@@ -1,0 +1,3 @@
+[submodule "third_party/IEMPluginSuite"]
+	path = third_party/IEMPluginSuite
+	url = https://github.com/a3-audio/IEMPluginSuite.git
