@@ -1,0 +1,61 @@
+# A³ Library
+
+The C++ code that both the A³ Core (`a3-core`) and StemDeck (`a3-stemdeck`) compile: the gain laws,
+the JACK link planning, the delay parameters and the IEM nodes (spatial audio from the
+IEMPluginSuite, compiled in rather than hosted as plug-ins). Both programs take this repository as
+the submodule `third_party/a3-library`, so neither has to carry the other.
+
+Imported on 2026-11-28 from a3-core `7daa7fbf` (history stays in a3-core). The directory names are
+a3-core's, so `#include "a3-engine/Laws.h"`, `"a3-links/LinkPlan.h"` and `"a3-delay/DelayParameters.h"`
+compile unchanged.
+
+## Targets
+
+| Target | What | Links |
+|---|---|---|
+| `a3-engine-core` | `Laws`, `PurestGain` (Airwindows rebuild) | nothing (plain C++) |
+| `a3-delay` | `DelayParameters`: the delay page's values as DualDelay's | nothing (plain C++) |
+| `a3-links` | `LinkMap`, `LinkPlan`, `JackLinker` | the JUCE target (juce_core), libjack |
+| `a3-iem` | `IemNode`, `Layout`, `AllRadDesign`, `ZoneNoise` over six IEM plug-ins | the JUCE target |
+
+`cmake/A3IemNodes.cmake` defines `a3_add_iem_nodes(<suffix> <juce target>)`, which this directory
+calls once as `a3_add_iem_nodes("" <juce target>)` to make `a3-iem`. A consumer can call it again
+with another suffix and another JUCE library (a3-core's VST3-host null tests do). DualDelay and
+AllRADecoder are compiled from patched copies in the build tree (`patches/iem/`); the submodule
+stays clean at its pin.
+
+### JUCE: the consumer's, not a copy
+
+The library does not decide which JUCE modules or definitions a program uses (a3-core builds JUCE
+with FFTW and ALSA, StemDeck with neither). A consumer creates its own JUCE module library first and
+names it:
+
+```cmake
+set(A3_LIBRARY_ONLY ON)                      # no tests
+set(A3_LIBRARY_JUCE_TARGET a3-engine-juce)   # the program's JUCE library target
+add_subdirectory(third_party/a3-library)
+target_link_libraries(my-app PRIVATE a3-engine-core a3-links a3-iem a3-delay)
+```
+
+Standalone (`A3_LIBRARY_JUCE_TARGET` empty), the library builds its own `a3-library-juce` with the
+modules the IEM nodes need, without FFTW. The JUCE FFT patch check (`CheckJuceFftPatch.cmake`)
+therefore stays with a3-core, which is the one that turns FFTW on.
+
+## Build and test
+
+Needs JUCE 9 at `~/local/juce` (or `CMAKE_PREFIX_PATH`), libjack, GoogleTest, `patch`, and the
+submodule:
+
+```sh
+git submodule update --init third_party/IEMPluginSuite   # not --recursive
+JOBS=2 ./test.sh                                           # build in build/, run ctest
+```
+
+The tests are the ones from a3-core's `tests/engine/` that need only this library's files. Cases
+that need a3-core's engine (`SpatialConfig`, `DelayLoop`) stay there.
+
+## Licence
+
+REUSE-compliant: see `.reuse/dep5` and `LICENSES/`. Code GPL-3.0-or-later; the PurestGain rebuild and
+the Airwindows reference also MIT; IEMPluginSuite GPL-3.0-or-later, its HRIR data CC-BY-3.0, its
+fonts Apache-2.0.
