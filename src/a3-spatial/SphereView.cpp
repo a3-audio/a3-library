@@ -20,6 +20,9 @@ constexpr float blobShare = 0.11f;    // of the sphere's radius
 constexpr float blobFillAlpha = 0.25f;
 constexpr float snapMarkShare = 0.022f; // of the sphere's radius
 constexpr float snapMarkAlpha = 0.8f;
+// What the selected ring reaches beyond the rim, of the sphere's side (StemViewer keeps a little
+// of it inside already): dotShare x ringShare of a radius about half the side.
+constexpr float rimShare = 0.5f * dotShare * ringShare;
 
 double degrees(double radiansValue)
 {
@@ -158,7 +161,10 @@ juce::Rectangle<float> SphereView::sphereArea() const
     auto area = getLocalBounds().toFloat();
     if (tabsShown)
         area.removeFromTop((float)getHeight() * tabShare);
-    const auto side = std::min(area.getWidth(), area.getHeight());
+    auto side = std::min(area.getWidth(), area.getHeight());
+    // Without the tabs nothing keeps the rim off the edge: room for the selected ring at the rim.
+    if (!tabsShown)
+        side /= 1.0f + 2.0f * rimShare * markScale();
     return area.withSizeKeepingCentre(side, side);
 }
 

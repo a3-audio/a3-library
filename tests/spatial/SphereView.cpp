@@ -437,12 +437,36 @@ TEST(SphereView, TabsCanBeLeftToTheHost)
     const auto withTabs = view.sphereArea();
     EXPECT_LT(withTabs.getHeight(), 300.0f);
     view.setTabsShown(false);
-    EXPECT_FLOAT_EQ(view.sphereArea().getHeight(), 300.0f);
-    EXPECT_FLOAT_EQ(view.sphereArea().getWidth(), 300.0f);
+    const auto bare = view.sphereArea();
+    // The whole height, less the room the marks at the rim need (WithoutTabsTheMarksAtTheRimStayInside).
+    EXPECT_GT(bare.getHeight(), 0.85f * 300.0f);
+    EXPECT_FLOAT_EQ(bare.getWidth(), bare.getHeight());
+    EXPECT_EQ(bare.getCentre(), view.getLocalBounds().toFloat().getCentre());
     for (int i = 0; i < view.getNumChildComponents(); ++i)
         EXPECT_FALSE(view.getChildComponent(i)->isVisible()) << "tab " << i;
     view.pressView(SphereView::View::side);
     EXPECT_EQ(view.view(), SphereView::View::side) << "the view still switches by its call";
     view.setTabsShown(true);
     EXPECT_EQ(view.sphereArea(), withTabs);
+}
+
+// Without the tabs nothing stands between the rim and the component's edge: the selected stem's ring
+// at the front (the rim's top in the top view) must still be drawn whole.
+TEST(SphereView, WithoutTabsTheMarksAtTheRimStayInside)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    auto style = loudStyle();
+    style.scale = 1.3f; // StemDeck's touch sheet
+    SphereView view(style);
+    view.setTabsShown(false);
+    view.setDirections({direction(0.0f, 0.0f), direction(180.0f, 0.0f), direction(90.0f, 0.0f), direction(-90.0f, 0.0f)});
+    view.setSelectedStem(0);
+    view.setBounds(0, 0, 335, 335); // square, as the sheet gives it
+    const auto image = view.createComponentSnapshot(view.getLocalBounds(), false, 1.0f);
+    const auto edgeRows = juce::Rectangle<int>(0, 0, image.getWidth(), 2);
+    EXPECT_EQ(pixelsNear(image, edgeRows, style.selected), 0) << "the ring is not cut at the top";
+    EXPECT_EQ(pixelsNear(image, edgeRows.withY(image.getHeight() - 2), style.stem(1)), 0) << "nor the dot behind";
+    const auto top = view.pointOf(0.0, 0.0);
+    EXPECT_GT(pixelsNear(image, juce::Rectangle<float>(80.0f, 80.0f).withCentre(top).toNearestInt(), style.selected), 20)
+        << "the ring is drawn";
 }
