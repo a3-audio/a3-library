@@ -1,0 +1,314 @@
+// SPDX-FileCopyrightText: 2026 Raphael Eismann
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The sphere view's tests, moved from A³ Tunes (tests/ui/SphereViewTest.cpp and the two sphere-only
+// cases of SphereRecTest.cpp) onto plain numbers, plus the style and the directions in degrees.
+#include "SphereView.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+// The view is a component: it needs JUCE's GUI initialised, no X window.
+namespace
+{
+juce::Image paint(SphereView& view)
+{
+    view.setBounds(0, 0, 400, 440);
+    return view.createComponentSnapshot(view.getLocalBounds(), false, 1.0f);
+}
+
+bool near(juce::Colour a, juce::Colour b, int tolerance = 12)
+{
+    return std::abs(a.getRed() - b.getRed()) + std::abs(a.getGreen() - b.getGreen())
+               + std::abs(a.getBlue() - b.getBlue())
+           < tolerance;
+}
+
+juce::Colour pixelAt(const juce::Image& image, juce::Point<float> p)
+{
+    return image.getPixelAt(juce::roundToInt(p.x), juce::roundToInt(p.y));
+}
+
+int pixelsNear(const juce::Image& image, juce::Rectangle<int> area, juce::Colour colour)
+{
+    int count = 0;
+    area = area.getIntersection(image.getBounds());
+    for (int y = area.getY(); y < area.getBottom(); ++y)
+        for (int x = area.getX(); x < area.getRight(); ++x)
+            count += near(image.getPixelAt(x, y), colour, 30) ? 1 : 0;
+    return count;
+}
+
+int pixelsChanged(const juce::Image& a, const juce::Image& b, juce::Rectangle<int> area)
+{
+    int changed = 0;
+    area = area.getIntersection(a.getBounds());
+    for (int y = area.getY(); y < area.getBottom(); ++y)
+        for (int x = area.getX(); x < area.getRight(); ++x)
+            changed += near(a.getPixelAt(x, y), b.getPixelAt(x, y)) ? 0 : 1;
+    return changed;
+}
+
+StemDirection direction(float azimuth, float elevation, float width = 60.0f)
+{
+    return {azimuth, elevation, width};
+}
+
+const std::vector<StemDirection> fourApart{direction(0.0f, 0.0f), direction(90.0f, 0.0f), direction(-90.0f, 30.0f),
+                                           direction(180.0f, 60.0f)};
+
+// Colours far from the defaults and from each other, so a sample can only match the field it reads.
+EditorStyle loudStyle()
+{
+    EditorStyle style;
+    style.background = juce::Colour(0xff102080);
+    style.panel = juce::Colour(0xff206020);
+    style.text = juce::Colour(0xffffff00);
+    style.selected = juce::Colour(0xff00ffff);
+    style.rec = juce::Colour(0xffff00ff);
+    style.stems = {juce::Colour(0xffff0000), juce::Colour(0xff00ff00), juce::Colour(0xffffffff),
+                   juce::Colour(0xff808080)};
+    return style;
+}
+} // namespace
+
+TEST(SphereView, PaintsFourStemsAtTheirPoses)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setDirections(fourApart);
+    const auto image = paint(view);
+    for (int s = 0; s < 4; ++s)
+    {
+        const auto& p = fourApart[(size_t)s];
+        const auto at = view.pointOf(p.azimuth, p.elevation);
+        EXPECT_TRUE(view.sphereArea().contains(at)) << "stem " << s;
+        EXPECT_TRUE(near(pixelAt(image, at), style.stem(s))) << "stem " << s << " at " << at.toString();
+    }
+    // Front is up, left is left, as StemDeck's sphere (StemViewer) shows it.
+    const auto centre = view.sphereArea().getCentre();
+    EXPECT_LT(view.pointOf(0.0, 0.0).y, centre.y);
+    EXPECT_LT(view.pointOf(90.0, 0.0).x, centre.x);
+    EXPECT_NEAR(view.pointOf(0.0, 90.0).getDistanceFrom(centre), 0.0f, 1.0f) << "straight up is the middle";
+}
+
+TEST(SphereView, SelectedStemHighlighted)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setDirections(fourApart);
+    view.setSelectedStem(1);
+    const auto image = paint(view);
+    const auto around = [&view](int s) {
+        const auto& p = fourApart[(size_t)s];
+        return juce::Rectangle<float>(60.0f, 60.0f).withCentre(view.pointOf(p.azimuth, p.elevation)).toNearestInt();
+    };
+    EXPECT_GT(pixelsNear(image, around(1), style.selected), 20);
+    EXPECT_EQ(pixelsNear(image, around(2), style.selected), 0);
+    EXPECT_EQ(pixelsNear(image, around(3), style.selected), 0);
+}
+
+TEST(SphereView, SideViewUsesElevation)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setDirections({direction(0.0f, 0.0f), direction(0.0f, 60.0f), direction(180.0f, -30.0f)});
+    view.setView(SphereView::View::side);
+    EXPECT_EQ(view.view(), SphereView::View::side);
+    const auto image = paint(view);
+
+    const auto level = view.pointOf(0.0, 0.0), up = view.pointOf(0.0, 60.0), behindBelow = view.pointOf(180.0, -30.0);
+    EXPECT_LT(up.y, level.y) << "higher is higher";
+    EXPECT_GT(behindBelow.y, level.y);
+    EXPECT_GT(level.x, behindBelow.x) << "front to the right, behind to the left";
+    EXPECT_TRUE(near(pixelAt(image, level), style.stem(0)));
+    EXPECT_TRUE(near(pixelAt(image, up), style.stem(1)));
+}
+
+TEST(SphereView, TiltViewShowsBothDirectionAndHeight)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    // Not fourApart: from behind and above, (180, 60) lands where (0, 0) does.
+    view.setDirections({direction(0.0f, 0.0f), direction(90.0f, 0.0f), direction(-90.0f, 0.0f), direction(0.0f, 60.0f)});
+    view.setView(SphereView::View::tilt);
+    const auto image = paint(view);
+    EXPECT_LT(view.pointOf(0.0, 60.0).y, view.pointOf(0.0, 0.0).y);
+    EXPECT_LT(view.pointOf(90.0, 0.0).x, view.pointOf(-90.0, 0.0).x);
+    EXPECT_TRUE(near(pixelAt(image, view.pointOf(0.0, 0.0)), style.stem(0)));
+}
+
+TEST(SphereView, TheTabsSwitchTheView)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.pressView(SphereView::View::tilt);
+    EXPECT_EQ(view.view(), SphereView::View::tilt);
+    view.pressView(SphereView::View::top);
+    EXPECT_EQ(view.view(), SphereView::View::top);
+}
+
+TEST(SphereView, ATrailIsDrawnForThePath)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setDirections(fourApart);
+    const auto bare = paint(view);
+    view.setTrail({{30.0, 10.0}, {60.0, 10.0}, {90.0, 40.0}});
+    const auto withTrail = paint(view);
+    const auto area = juce::Rectangle<float>(view.pointOf(30.0, 10.0), view.pointOf(90.0, 40.0)).expanded(4.0f);
+    EXPECT_GT(pixelsChanged(bare, withTrail, area.toNearestInt()), 30);
+}
+
+// From A³ Tunes' SphereRec suite: the blob is the view's, so its tests came with it.
+TEST(SphereView, RecOffDoesNotEdit)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setBounds(0, 0, 400, 440);
+    int calls = 0;
+    view.onBlob = [&calls](SphereView::Blob, SphereView::Direction) { ++calls; };
+    const auto centre = view.sphereArea().getCentre();
+    view.dragBlob(SphereView::Blob::down, centre);
+    view.dragBlob(SphereView::Blob::move, centre.translated(10.0f, 0.0f));
+    view.dragBlob(SphereView::Blob::up, centre.translated(10.0f, 0.0f));
+    EXPECT_EQ(calls, 0);
+
+    view.setRecArmed(true);
+    view.dragBlob(SphereView::Blob::down, centre);
+    view.dragBlob(SphereView::Blob::move, centre.translated(10.0f, 0.0f));
+    view.dragBlob(SphereView::Blob::up, centre.translated(10.0f, 0.0f));
+    EXPECT_EQ(calls, 3);
+}
+
+TEST(SphereView, TheBlobLandsWhereItIsDrawn)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setBounds(0, 0, 400, 440);
+    view.setDirections({direction(0.0f, 0.0f)});
+    view.setSelectedStem(0);
+    for (const auto shown : {SphereView::View::top, SphereView::View::side, SphereView::View::tilt})
+    {
+        view.setView(shown);
+        for (const auto& [azimuth, elevation] : std::vector<std::pair<double, double>>{{30.0, 20.0}, {-120.0, 45.0}})
+        {
+            if (shown == SphereView::View::side && azimuth > 0.0)
+                continue; // a stem straight ahead counts as on the right, the near half
+            if (shown == SphereView::View::tilt && std::abs(azimuth) > 90.0)
+                continue; // the blob stays on the half the stem is on: the front
+            const auto found = view.directionAt(view.pointOf(azimuth, elevation));
+            EXPECT_NEAR(found.azimuth, azimuth, 0.5) << (int)shown;
+            EXPECT_NEAR(found.elevation, elevation, 0.5) << (int)shown;
+        }
+    }
+}
+
+TEST(SphereView, StyleColoursAreUsed)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    auto style = loudStyle();
+    SphereView view(style);
+    view.setDirections(fourApart);
+    view.setSelectedStem(0);
+    view.setRecArmed(true);
+    view.setBounds(0, 0, 400, 440);
+    const auto blobAt = view.pointOf(-45.0, 20.0);
+    view.dragBlob(SphereView::Blob::down, blobAt); // held: drawn until the release
+
+    const auto check = [&view, &blobAt](const EditorStyle& expected) {
+        const auto image = view.createComponentSnapshot(view.getLocalBounds(), false, 1.0f);
+        const auto area = view.sphereArea();
+        EXPECT_TRUE(near(image.getPixelAt(2, 435), expected.panel)) << "panel, outside the disc";
+        // Inside the disc, between the grid rings and away from every stem: the ground.
+        EXPECT_TRUE(near(pixelAt(image, view.pointOf(135.0, 45.0)), expected.background)) << "background";
+        for (int s = 0; s < 4; ++s)
+        {
+            const auto& p = fourApart[(size_t)s];
+            EXPECT_TRUE(near(pixelAt(image, view.pointOf(p.azimuth, p.elevation)), expected.stem(s))) << "stem " << s;
+        }
+        const auto selectedAround =
+            juce::Rectangle<float>(60.0f, 60.0f).withCentre(view.pointOf(0.0, 0.0)).toNearestInt();
+        EXPECT_GT(pixelsNear(image, selectedAround, expected.selected), 20) << "selected ring";
+        const auto blobAround = juce::Rectangle<float>(60.0f, 60.0f).withCentre(blobAt).toNearestInt();
+        EXPECT_GT(pixelsNear(image, blobAround, expected.rec), 20) << "blob";
+        EXPECT_GT(pixelsNear(image, image.getBounds().withHeight((int)area.getY()), expected.selected), 20)
+            << "the shown view's tab";
+    };
+    check(style);
+
+    // A skin switch at run time: the owner changes the style and says so; nothing stays stale.
+    style.panel = juce::Colour(0xff602020);
+    style.background = juce::Colour(0xff303030);
+    style.selected = juce::Colour(0xffff8000);
+    style.rec = juce::Colour(0xff0080ff);
+    style.stems = {juce::Colour(0xff00ffff), juce::Colour(0xffffff00), juce::Colour(0xffff00ff),
+                   juce::Colour(0xff000000)};
+    view.styleChanged();
+    check(style);
+}
+
+TEST(SphereView, ScaleChangesTheBlobSize)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    auto style = loudStyle();
+    SphereView view(style);
+    view.setBounds(0, 0, 400, 440);
+    view.setRecArmed(true);
+    const auto at = view.pointOf(-45.0, 20.0);
+    const auto blobPixels = [&] {
+        view.dragBlob(SphereView::Blob::down, at);
+        const auto image = view.createComponentSnapshot(view.getLocalBounds(), false, 1.0f);
+        view.dragBlob(SphereView::Blob::up, at);
+        return pixelsNear(image, image.getBounds(), style.rec);
+    };
+    const auto normal = blobPixels();
+    style.scale = 2.0f;
+    view.styleChanged();
+    const auto doubled = blobPixels();
+    EXPECT_GT(normal, 20);
+    // Twice the radius: the ring's area grows by about four (its stroke grows with it).
+    EXPECT_GT(doubled, 3 * normal) << normal << " -> " << doubled;
+    EXPECT_LT(doubled, 6 * normal) << normal << " -> " << doubled;
+}
+
+TEST(SphereView, DirectionsAreDegreesAndWidthDrawsASpan)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setBounds(0, 0, 400, 440);
+    const auto centre = view.sphereArea().getCentre();
+    const auto rim = view.pointOf(0.0, 0.0).getDistanceFrom(centre);
+
+    // Degrees: 90 is a quarter turn to the left on the horizon (the rim), 45 up is half way in.
+    const auto left = view.pointOf(90.0, 0.0);
+    EXPECT_NEAR(left.x, centre.x - rim, 1.0f);
+    EXPECT_NEAR(left.y, centre.y, 1.0f);
+    EXPECT_NEAR(view.pointOf(0.0, 45.0).getDistanceFrom(centre), rim / 2.0f, 1.0f);
+    view.setDirections({direction(90.0f, 0.0f, 0.0f)});
+    EXPECT_TRUE(near(pixelAt(paint(view), left), style.stem(0))) << "the stem is drawn at 90 degrees";
+
+    // The selected stem's width is drawn as its L and R either side: 120 degrees wide puts them at
+    // +-60 on the horizon; a width of 0 draws nothing there.
+    view.setSelectedStem(0);
+    view.setDirections({direction(0.0f, 0.0f, 0.0f)});
+    const auto narrow = paint(view);
+    view.setDirections({direction(0.0f, 0.0f, 120.0f)});
+    const auto wide = paint(view);
+    for (const auto side : {60.0, -60.0})
+    {
+        const auto around = juce::Rectangle<float>(30.0f, 30.0f).withCentre(view.pointOf(side, 0.0)).toNearestInt();
+        EXPECT_GT(pixelsChanged(narrow, wide, around), 20) << "a side at " << side;
+    }
+    const auto behind = juce::Rectangle<float>(30.0f, 30.0f).withCentre(view.pointOf(180.0, 0.0)).toNearestInt();
+    EXPECT_EQ(pixelsChanged(narrow, wide, behind), 0) << "nothing behind";
+}

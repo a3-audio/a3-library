@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 Raphael Eismann
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <juce_graphics/juce_graphics.h>
+
+#include <array>
+
+// The look of the event editor's widgets (the sphere view, a3-analysis' event panel): their owner
+// fills it from its own palette (A³ Tunes from palette::, StemDeck from its skin) and hands it to
+// the widgets by reference; they read it in paint and resized. After changing it at run time, call
+// the widget's styleChanged(). The defaults are StemDeck's Theme.h colours.
+struct EditorStyle
+{
+	juce::Colour background { 0xff121315 };
+	juce::Colour panel { 0xff1c1d20 };
+	juce::Colour outline { 0xff34363b };
+	juce::Colour text { 0xffdcdcdc };
+	juce::Colour textDim { 0xff8b8e94 };
+	juce::Colour selected { 0xffff8a3d };
+	// Record: the armed REC key and the blob it moves; idle, the key keeps a dark red ground.
+	juce::Colour rec { 0xffe0566b };
+	juce::Colour recIdle { 0xff3a1c26 };
+	juce::Colour recIdleText { 0xffffd0d6 };
+	// One per stem, repeated for files with more stems.
+	std::array<juce::Colour, 4> stems { juce::Colour (0xffe8a33d), juce::Colour (0xff4fb3bf),
+										juce::Colour (0xffd06a86), juce::Colour (0xff8f9bd6) };
+	// Grows the marks a widget draws (dots, rings, the blob, strokes) and the panel's text against
+	// its own geometry: 1 is the editor on a desktop screen, more for a touch screen seen from
+	// further away. Never a size in pixels.
+	float scale = 1.0f;
+
+	juce::Colour stem (int slot) const
+	{
+		const auto count = (int) stems.size();
+		return stems[(size_t) (((slot % count) + count) % count)];
+	}
+};

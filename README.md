@@ -19,12 +19,17 @@ compile unchanged.
 | `a3-iem` | `IemNode`, `Layout`, `AllRadDesign`, `ZoneNoise` over six IEM plug-ins | the JUCE target |
 | `a3-spatial-law` | `SpatialLaw`, `Buses.h`, `PadState.h`: the deck's spatial laws and buses | `a3-engine-core` (plain C++) |
 | `a3-spatial` | `DeckSpatial`, `SteadyBed`, `DecoderGate.h`: one deck's spatial engine | `a3-spatial-law`, `a3-iem` |
-| `a3-spatial-view` | `StemViewer`: the sphere view of one stem's stereo pair | `a3-spatial-law`, the JUCE target |
+| `a3-spatial-view` | `StemViewer`: the sphere view of one stem's stereo pair; `SphereView`: all stems in one sphere (top, side, tilt) with the REC blob, on plain degrees (`StemDirection.h`), coloured by an `EditorStyle.h` | `a3-spatial-law`, the JUCE target |
 
 The spatial engine (`src/a3-spatial/`, flat includes such as `"DeckSpatial.h"`) came from StemDeck
 and a3-analysis on 2026-11-29, so StemDeck, the Core and A³ Tunes share one. The one-shot shapes
 (`MotionLite`) stay in a3-analysis; only their pad state is here, because the sphere view shows it.
 This library knows nothing of a3-analysis or a3-mkv-format.
+
+`SphereView` came from A³ Tunes on 2026-11-29 (plan 11, Stage 5) without the file format: it takes
+`StemDirection`s in degrees, and a3-analysis' `directionsAt` fills them from the events. Its colours
+and the size of its marks come from an `EditorStyle` the owner fills from its own palette and hands
+over by reference; after changing it at run time the owner calls `styleChanged()`.
 
 `cmake/A3IemNodes.cmake` defines `a3_add_iem_nodes(<suffix> <juce target>)`, which this directory
 calls once as `a3_add_iem_nodes("" <juce target>)` to make `a3-iem`. A consumer can call it again
