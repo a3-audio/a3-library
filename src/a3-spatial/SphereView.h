@@ -61,6 +61,15 @@ public:
     void setTrails(std::vector<std::vector<Direction>>);
     void setView(View);
     View view() const { return shownView; }
+    // The view's own tabs above the sphere; a host that lays out its own view keys (StemDeck's sheet,
+    // fingertip-sized, under the sphere) hides them, and the sphere takes the whole height.
+    void setTabsShown(bool);
+    // The recorder's snap grid along the selected stem's path: one mark per grid step, where a
+    // recorded point can land (a3-analysis' snapMarksAt computes them from the events). Snap is a
+    // grid in time, not in space: the marks lie on the path, the blob is never pulled to them. None:
+    // snap off, nothing drawn.
+    void setSnapMarks(std::vector<Direction>);
+    size_t snapMarksShown() const { return snapMarks.size(); }
     // What a tab press does, callable from a test.
     void pressView(View);
 
@@ -95,6 +104,7 @@ private:
     float radius() const;
     void paintGrid(juce::Graphics&) const;
     void paintTrail(juce::Graphics&, const std::vector<Direction>&) const;
+    void paintSnapMarks(juce::Graphics&) const;
     void paintStem(juce::Graphics&, int stem) const;
     void paintBlob(juce::Graphics&) const;
     bool nearSideOfSelected() const;
@@ -106,6 +116,8 @@ private:
     std::vector<StemDirection> directions;
     std::vector<Direction> trail;
     std::vector<std::vector<Direction>> stemTrails;
+    std::vector<Direction> snapMarks;
+    bool tabsShown = true;
     int selectedStem = -1;
     View shownView = View::top;
     bool armed = false;

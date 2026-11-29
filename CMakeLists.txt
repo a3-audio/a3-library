@@ -81,7 +81,7 @@ a3_add_iem_nodes("" ${a3_library_juce})
 #   a3-spatial      one deck's engine (DeckSpatial, SteadyBed) over the IEM nodes
 #   a3-spatial-view the sphere views, JUCE components: StemViewer (one stem, the deck's) and
 #                   SphereView (all stems in plain degrees, the event editor's; colours from an
-#                   EditorStyle)
+#                   EditorStyle), and StemKeys (the editor's row of stem keys)
 # All three round as x86-64 does on every machine (-ffp-contract=off), as in StemDeck and a3-analysis
 # where they came from: GCC on aarch64 fuses a*b+c by default, and IEM's StereoEncoder then lands a
 # rounding step off its stored quaternion, so its listeners run -- and allocate -- on the audio thread.
@@ -94,7 +94,8 @@ add_library(a3-spatial STATIC src/a3-spatial/SteadyBed.cpp src/a3-spatial/DeckSp
 target_link_libraries(a3-spatial PUBLIC a3-spatial-law a3-iem)
 target_compile_options(a3-spatial PRIVATE -Wall -Wextra -Werror=switch -ffp-contract=off)
 
-add_library(a3-spatial-view STATIC src/a3-spatial/StemViewer.cpp src/a3-spatial/SphereView.cpp)
+add_library(a3-spatial-view STATIC src/a3-spatial/StemViewer.cpp src/a3-spatial/SphereView.cpp
+    src/a3-spatial/StemKeys.cpp)
 target_link_libraries(a3-spatial-view PUBLIC a3-spatial-law ${a3_library_juce})
 target_compile_options(a3-spatial-view PRIVATE -Wall -Wextra -Werror=switch -ffp-contract=off)
 

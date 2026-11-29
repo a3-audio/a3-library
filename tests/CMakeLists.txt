@@ -27,7 +27,7 @@ gtest_discover_tests(a3-library-tests)
 # The deck's spatial engine and the sphere view (moved from StemDeck with their tests). A runner of
 # its own: the timing test prints a table, and the view needs JUCE's GUI initialised (no window).
 add_executable(a3-spatial-tests spatial/DeckSpatial.cpp spatial/DeckSpatialTiming.cpp spatial/StemViewer.cpp
-    spatial/SphereView.cpp)
+    spatial/SphereView.cpp spatial/StemKeys.cpp)
 target_include_directories(a3-spatial-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/spatial)
 target_link_libraries(a3-spatial-tests PRIVATE a3-spatial a3-spatial-view GTest::gtest GTest::gtest_main)
 # SteadyBed against the engine's own bed: the Core's SpatialConfig reading the Core's bed files.

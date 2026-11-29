@@ -392,3 +392,57 @@ TEST(SphereView, DirectionsAreDegreesAndWidthDrawsASpan)
     const auto behind = juce::Rectangle<float>(30.0f, 30.0f).withCentre(view.pointOf(180.0, 0.0)).toNearestInt();
     EXPECT_EQ(pixelsChanged(narrow, wide, behind), 0) << "nothing behind";
 }
+
+// The recorder's snap grid (plan 11, Task 6.4): where a recorded point can land along the selected
+// stem's path, one mark per grid step; the host computes the directions. While snap is off the host
+// gives none and the sphere draws nothing for it.
+TEST(SphereView, SnapGridDrawnInTheSphere)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setDirections(offTheGrid);
+    view.setSelectedStem(0);
+    const auto bare = paint(view);
+    view.setSnapMarks({});
+    EXPECT_EQ(pixelsChanged(bare, paint(view), view.getLocalBounds()), 0) << "no marks: nothing drawn";
+
+    const std::vector<SphereView::Direction> marks{{20.0, 20.0}, {50.0, 40.0}, {-70.0, 50.0}};
+    view.setSnapMarks(marks);
+    EXPECT_EQ(view.snapMarksShown(), 3u);
+    const auto withMarks = paint(view);
+    for (const auto& mark : marks)
+    {
+        const auto around = juce::Rectangle<float>(12.0f, 12.0f).withCentre(view.pointOf(mark.azimuth, mark.elevation));
+        EXPECT_GT(pixelsChanged(bare, withMarks, around.toNearestInt()), 6) << "a mark at " << mark.azimuth;
+        // The text colour at the mark's alpha over the sphere's ground.
+        const auto ink = style.background.overlaidWith(style.text.withAlpha(0.8f));
+        EXPECT_GT(pixelsNear(withMarks, around.toNearestInt(), ink), 3) << "in the style's text colour";
+    }
+    const auto away = juce::Rectangle<float>(12.0f, 12.0f).withCentre(view.pointOf(-160.0, 20.0)).toNearestInt();
+    EXPECT_EQ(pixelsChanged(bare, withMarks, away), 0) << "nothing where no mark is";
+
+    view.setSnapMarks({});
+    EXPECT_EQ(pixelsChanged(bare, paint(view), view.getLocalBounds()), 0) << "snap off again: gone";
+}
+
+// A host that lays out its own view keys (StemDeck's sheet, fingertip-sized) hides the view's tabs;
+// the sphere then takes the whole height.
+TEST(SphereView, TabsCanBeLeftToTheHost)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const EditorStyle style;
+    SphereView view(style);
+    view.setBounds(0, 0, 300, 300);
+    const auto withTabs = view.sphereArea();
+    EXPECT_LT(withTabs.getHeight(), 300.0f);
+    view.setTabsShown(false);
+    EXPECT_FLOAT_EQ(view.sphereArea().getHeight(), 300.0f);
+    EXPECT_FLOAT_EQ(view.sphereArea().getWidth(), 300.0f);
+    for (int i = 0; i < view.getNumChildComponents(); ++i)
+        EXPECT_FALSE(view.getChildComponent(i)->isVisible()) << "tab " << i;
+    view.pressView(SphereView::View::side);
+    EXPECT_EQ(view.view(), SphereView::View::side) << "the view still switches by its call";
+    view.setTabsShown(true);
+    EXPECT_EQ(view.sphereArea(), withTabs);
+}

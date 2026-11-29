@@ -18,6 +18,8 @@ constexpr float gridAlpha = 0.18f, pairAlpha = 0.5f, trailAlpha = 0.85f;
 constexpr double tiltDegrees = 60.0; // from the top view towards a view from behind
 constexpr float blobShare = 0.11f;    // of the sphere's radius
 constexpr float blobFillAlpha = 0.25f;
+constexpr float snapMarkShare = 0.022f; // of the sphere's radius
+constexpr float snapMarkAlpha = 0.8f;
 
 double degrees(double radiansValue)
 {
@@ -114,6 +116,33 @@ void SphereView::setView(View newView)
     repaint();
 }
 
+void SphereView::setTabsShown(bool shown)
+{
+    tabsShown = shown;
+    for (auto& tab : tabs)
+        tab.setVisible(shown);
+    resized();
+    repaint();
+}
+
+void SphereView::setSnapMarks(std::vector<Direction> marks)
+{
+    snapMarks = std::move(marks);
+    repaint();
+}
+
+// Small dots in the text colour along the path, under the stems: the grid is information about
+// where points land, so it reads as structure, never as a stem.
+void SphereView::paintSnapMarks(juce::Graphics& g) const
+{
+    if (snapMarks.empty())
+        return;
+    const auto size = radius() * snapMarkShare * markScale();
+    g.setColour(style.text.withAlpha(snapMarkAlpha));
+    for (const auto& mark : snapMarks)
+        g.fillEllipse(juce::Rectangle<float>(2.0f * size, 2.0f * size).withCentre(pointOf(mark.azimuth, mark.elevation)));
+}
+
 void SphereView::pressView(View newView)
 {
     setView(newView);
@@ -127,7 +156,8 @@ void SphereView::showTabs()
 juce::Rectangle<float> SphereView::sphereArea() const
 {
     auto area = getLocalBounds().toFloat();
-    area.removeFromTop((float)getHeight() * tabShare);
+    if (tabsShown)
+        area.removeFromTop((float)getHeight() * tabShare);
     const auto side = std::min(area.getWidth(), area.getHeight());
     return area.withSizeKeepingCentre(side, side);
 }
@@ -267,6 +297,7 @@ void SphereView::paint(juce::Graphics& g)
     paintTrail(g, trail);
     if (selectedStem >= 0 && selectedStem < (int)stemTrails.size())
         paintTrail(g, stemTrails[(size_t)selectedStem]);
+    paintSnapMarks(g);
 
     // Far side first, so a stem in front covers one behind; the selected stem last of all, so no
     // pale stem lies over the one in full.
