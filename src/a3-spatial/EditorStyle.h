@@ -25,6 +25,9 @@ struct EditorStyle
 	// One per stem, repeated for files with more stems.
 	std::array<juce::Colour, 4> stems { juce::Colour (0xffe8a33d), juce::Colour (0xff4fb3bf),
 										juce::Colour (0xffd06a86), juce::Colour (0xff8f9bd6) };
+	// The stems shown beside the selected one (the sphere's other three): their colour at this alpha
+	// over the ground, so where they sit stays comparable without competing with the selected stem.
+	float otherStemAlpha = 0.3f;
 	// Grows the marks a widget draws (dots, rings, the blob, strokes) and the panel's text against
 	// its own geometry: 1 is the editor on a desktop screen, more for a touch screen seen from
 	// further away. Never a size in pixels.
@@ -35,4 +38,6 @@ struct EditorStyle
 		const auto count = (int) stems.size();
 		return stems[(size_t) (((slot % count) + count) % count)];
 	}
+
+	juce::Colour otherStem (int slot) const { return stem (slot).withMultipliedAlpha (otherStemAlpha); }
 };

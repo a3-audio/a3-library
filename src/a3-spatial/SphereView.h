@@ -15,7 +15,8 @@
 // All stems of the track at the playhead in one sphere, seen from the top, the side or tilted, with
 // the view tabs above it. The top view is StemDeck's (a3-library's StemViewer: front up, left left,
 // the rim the horizon, straight up the middle); the selected stem is ringed and shows its L and R
-// as StemViewer draws them; the selected event's path is a dashed trail. With REC armed a press and
+// as StemViewer draws them and its path as a dashed trail, the other stems pale beside it (the
+// editor edits one stem at a time, 2026-11-29). With REC armed a press and
 // drag in the sphere is the blob: its direction goes out through onBlob (SphereRec records it).
 // Without REC the sphere only shows. Plain numbers in degrees, no file format: a3-analysis'
 // directionsAt fills the directions from the events. Moved from A³ Tunes (2026-11-29).
@@ -50,9 +51,14 @@ public:
 
     // Stem i (colour style.stem(i)) at directions[i]; repaints only on a change.
     void setDirections(std::vector<StemDirection>);
-    void setSelectedStem(int stem); // -1: none
+    // The stem shown in full (its pose, its L and R, its path); the others are drawn pale, with
+    // neither width nor path, so where they sit stays comparable. -1: none, every stem in full.
+    void setSelectedStem(int stem);
     int selectedStemShown() const { return selectedStem; }
+    // A path drawn as it is, whichever stem is selected (the selected event's).
     void setTrail(std::vector<Direction>);
+    // One path per stem (trails[i] is stem i's); only the selected stem's is drawn.
+    void setTrails(std::vector<std::vector<Direction>>);
     void setView(View);
     View view() const { return shownView; }
     // What a tab press does, callable from a test.
@@ -88,7 +94,7 @@ private:
     Projected project(double azimuth, double elevation) const;
     float radius() const;
     void paintGrid(juce::Graphics&) const;
-    void paintTrail(juce::Graphics&) const;
+    void paintTrail(juce::Graphics&, const std::vector<Direction>&) const;
     void paintStem(juce::Graphics&, int stem) const;
     void paintBlob(juce::Graphics&) const;
     bool nearSideOfSelected() const;
@@ -99,6 +105,7 @@ private:
     const EditorStyle& style;
     std::vector<StemDirection> directions;
     std::vector<Direction> trail;
+    std::vector<std::vector<Direction>> stemTrails;
     int selectedStem = -1;
     View shownView = View::top;
     bool armed = false;

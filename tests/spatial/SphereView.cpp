@@ -70,6 +70,10 @@ EditorStyle loudStyle()
                    juce::Colour(0xff808080)};
     return style;
 }
+// Away from the grid's rings (0, 30, 60 degrees up) and axes, so a sample there sees one stem over
+// the ground and nothing else.
+const std::vector<StemDirection> offTheGrid{direction(45.0f, 15.0f), direction(110.0f, 45.0f),
+                                            direction(-45.0f, 75.0f), direction(-135.0f, 15.0f)};
 } // namespace
 
 TEST(SphereView, PaintsFourStemsAtTheirPoses)
@@ -217,7 +221,7 @@ TEST(SphereView, StyleColoursAreUsed)
     juce::ScopedJuceInitialiser_GUI init;
     auto style = loudStyle();
     SphereView view(style);
-    view.setDirections(fourApart);
+    view.setDirections(offTheGrid);
     view.setSelectedStem(0);
     view.setRecArmed(true);
     view.setBounds(0, 0, 400, 440);
@@ -230,17 +234,25 @@ TEST(SphereView, StyleColoursAreUsed)
         EXPECT_TRUE(near(image.getPixelAt(2, 435), expected.panel)) << "panel, outside the disc";
         // Inside the disc, between the grid rings and away from every stem: the ground.
         EXPECT_TRUE(near(pixelAt(image, view.pointOf(135.0, 45.0)), expected.background)) << "background";
+        // The selected stem 0 in full, the others pale (Task 5.5).
         for (int s = 0; s < 4; ++s)
         {
-            const auto& p = fourApart[(size_t)s];
-            EXPECT_TRUE(near(pixelAt(image, view.pointOf(p.azimuth, p.elevation)), expected.stem(s))) << "stem " << s;
+            const auto& p = offTheGrid[(size_t)s];
+            const auto shown = s == 0 ? expected.stem(s) : expected.background.overlaidWith(expected.otherStem(s));
+            EXPECT_TRUE(near(pixelAt(image, view.pointOf(p.azimuth, p.elevation)), shown)) << "stem " << s;
         }
-        const auto selectedAround =
-            juce::Rectangle<float>(60.0f, 60.0f).withCentre(view.pointOf(0.0, 0.0)).toNearestInt();
+        const auto& selected = offTheGrid[0];
+        const auto selectedAround = juce::Rectangle<float>(60.0f, 60.0f)
+                                        .withCentre(view.pointOf(selected.azimuth, selected.elevation))
+                                        .toNearestInt();
         EXPECT_GT(pixelsNear(image, selectedAround, expected.selected), 20) << "selected ring";
         const auto blobAround = juce::Rectangle<float>(60.0f, 60.0f).withCentre(blobAt).toNearestInt();
         EXPECT_GT(pixelsNear(image, blobAround, expected.rec), 20) << "blob";
-        EXPECT_GT(pixelsNear(image, image.getBounds().withHeight((int)area.getY()), expected.selected), 20)
+        // JUCE's V4 key draws its on colour at 0.9 saturation (without keyboard focus). Before Task
+        // 5.5 this sample also caught the selected ring of a stem straight ahead, which reaches
+        // above the sphere's area; the stems now sit off the rim, so it sees the tab alone.
+        const auto tab = expected.selected.withMultipliedSaturation(0.9f);
+        EXPECT_GT(pixelsNear(image, image.getBounds().withHeight((int)area.getY()), tab), 20)
             << "the shown view's tab";
     };
     check(style);
@@ -254,6 +266,74 @@ TEST(SphereView, StyleColoursAreUsed)
                    juce::Colour(0xff000000)};
     view.styleChanged();
     check(style);
+}
+
+
+// Plan 11, Task 5.5: the editor edits one stem; the sphere still shows all four, the others pale.
+TEST(SphereView, SphereDrawsSelectedFullAndOthersPale)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setDirections(offTheGrid);
+    view.setSelectedStem(1);
+    const auto image = paint(view);
+    for (int s = 0; s < 4; ++s)
+    {
+        const auto& p = offTheGrid[(size_t)s];
+        const auto seen = pixelAt(image, view.pointOf(p.azimuth, p.elevation));
+        const auto expected = s == 1 ? style.stem(s) : style.background.overlaidWith(style.otherStem(s));
+        EXPECT_TRUE(near(seen, expected)) << "stem " << s << " drew " << seen.toDisplayString(false) << ", not "
+                                          << expected.toDisplayString(false);
+        if (s != 1)
+            EXPECT_FALSE(near(seen, style.stem(s), 60)) << "stem " << s << " is pale, not full";
+    }
+
+    // A pale stem has no width: its L and R are not drawn, however wide it is.
+    const auto narrow = paint(view);
+    auto wide = offTheGrid;
+    wide[3].width = 120.0f;
+    view.setDirections(wide);
+    const auto widened = paint(view);
+    const auto& pale = offTheGrid[3];
+    for (const auto side : {-60.0f, 60.0f})
+    {
+        const auto around = juce::Rectangle<float>(30.0f, 30.0f)
+                                .withCentre(view.pointOf(pale.azimuth + side, pale.elevation))
+                                .toNearestInt();
+        EXPECT_EQ(pixelsChanged(narrow, widened, around), 0) << "a pale stem's side at " << side;
+    }
+}
+
+TEST(SphereView, SelectedStemShowsPathOthersDont)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setDirections(offTheGrid);
+    const std::vector<SphereView::Direction> first{{10.0, 5.0}, {40.0, 5.0}, {70.0, 20.0}, {90.0, 35.0}};
+    const std::vector<SphereView::Direction> second{{-100.0, 40.0}, {-130.0, 35.0}, {-160.0, 45.0}, {-175.0, 60.0}};
+    const auto areaOf = [&view](const std::vector<SphereView::Direction>& path) {
+        juce::Array<juce::Point<float>> points;
+        for (const auto& point : path)
+            points.add(view.pointOf(point.azimuth, point.elevation));
+        return juce::Rectangle<float>::findAreaContainingPoints(points.getRawDataPointer(), points.size())
+            .expanded(4.0f)
+            .toNearestInt();
+    };
+
+    for (const auto selected : {1, 2})
+    {
+        view.setSelectedStem(selected);
+        view.setTrails({});
+        const auto bare = paint(view);
+        view.setTrails({{}, first, second, {}});
+        const auto withTrails = paint(view);
+        const auto& shown = selected == 1 ? first : second;
+        const auto& hidden = selected == 1 ? second : first;
+        EXPECT_GT(pixelsChanged(bare, withTrails, areaOf(shown)), 30) << "the selected stem " << selected << "'s path";
+        EXPECT_EQ(pixelsChanged(bare, withTrails, areaOf(hidden)), 0) << "another stem's path, with " << selected;
+    }
 }
 
 TEST(SphereView, ScaleChangesTheBlobSize)

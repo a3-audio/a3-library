@@ -101,6 +101,12 @@ void SphereView::setTrail(std::vector<Direction> newTrail)
     repaint();
 }
 
+void SphereView::setTrails(std::vector<std::vector<Direction>> newTrails)
+{
+    stemTrails = std::move(newTrails);
+    repaint();
+}
+
 void SphereView::setView(View newView)
 {
     shownView = newView;
@@ -258,17 +264,20 @@ void SphereView::paint(juce::Graphics& g)
     g.setColour(style.background);
     g.fillEllipse(juce::Rectangle<float>(2.0f * r, 2.0f * r).withCentre(area.getCentre()));
     paintGrid(g);
-    paintTrail(g);
+    paintTrail(g, trail);
+    if (selectedStem >= 0 && selectedStem < (int)stemTrails.size())
+        paintTrail(g, stemTrails[(size_t)selectedStem]);
 
-    // Far side first, so a stem in front covers one behind; the selected stem last among equals.
+    // Far side first, so a stem in front covers one behind; the selected stem last of all, so no
+    // pale stem lies over the one in full.
     std::vector<int> order((size_t)directions.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [this](int a, int b) {
+        if ((a == selectedStem) != (b == selectedStem))
+            return b == selectedStem;
         const auto da = project(directions[(size_t)a].azimuth, directions[(size_t)a].elevation).depth;
         const auto db = project(directions[(size_t)b].azimuth, directions[(size_t)b].elevation).depth;
-        if (da != db)
-            return da < db;
-        return b == selectedStem;
+        return da < db;
     });
     for (auto stem : order)
         paintStem(g, stem);
@@ -320,14 +329,14 @@ void SphereView::paintGrid(juce::Graphics& g) const
     g.fillEllipse(juce::Rectangle<float>(front, front).withCentre(pointOf(0.0, 0.0)));
 }
 
-void SphereView::paintTrail(juce::Graphics& g) const
+void SphereView::paintTrail(juce::Graphics& g, const std::vector<Direction>& path) const
 {
-    if (trail.size() < 2)
+    if (path.size() < 2)
         return;
     juce::Path line;
-    line.startNewSubPath(pointOf(trail.front().azimuth, trail.front().elevation));
-    for (size_t i = 1; i < trail.size(); ++i)
-        line.lineTo(pointOf(trail[i].azimuth, trail[i].elevation));
+    line.startNewSubPath(pointOf(path.front().azimuth, path.front().elevation));
+    for (size_t i = 1; i < path.size(); ++i)
+        line.lineTo(pointOf(path[i].azimuth, path[i].elevation));
     const auto r = radius();
     const auto scale = markScale();
     const float dashes[] = {r * 0.04f * scale, r * 0.03f * scale};
@@ -340,7 +349,9 @@ void SphereView::paintTrail(juce::Graphics& g) const
 void SphereView::paintStem(juce::Graphics& g, int stem) const
 {
     const auto& pose = directions[(size_t)stem];
-    const auto colour = style.stem(stem);
+    // With a stem selected the others are pale, so where they sit stays comparable to it.
+    const auto inFull = selectedStem < 0 || stem == selectedStem;
+    const auto colour = inFull ? style.stem(stem) : style.otherStem(stem);
     const auto r = radius();
     const auto projected = project(pose.azimuth, pose.elevation);
     // Depth by size alone: the colour stays the stem's identity.
