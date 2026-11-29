@@ -17,6 +17,14 @@ compile unchanged.
 | `a3-delay` | `DelayParameters`: the delay page's values as DualDelay's | nothing (plain C++) |
 | `a3-links` | `LinkMap`, `LinkPlan`, `JackLinker` | the JUCE target (juce_core), libjack |
 | `a3-iem` | `IemNode`, `Layout`, `AllRadDesign`, `ZoneNoise` over six IEM plug-ins | the JUCE target |
+| `a3-spatial-law` | `SpatialLaw`, `Buses.h`, `PadState.h`: the deck's spatial laws and buses | `a3-engine-core` (plain C++) |
+| `a3-spatial` | `DeckSpatial`, `SteadyBed`, `DecoderGate.h`: one deck's spatial engine | `a3-spatial-law`, `a3-iem` |
+| `a3-spatial-view` | `StemViewer`: the sphere view of one stem's stereo pair | `a3-spatial-law`, the JUCE target |
+
+The spatial engine (`src/a3-spatial/`, flat includes such as `"DeckSpatial.h"`) came from StemDeck
+and a3-analysis on 2026-11-29, so StemDeck, the Core and A³ Tunes share one. The one-shot shapes
+(`MotionLite`) stay in a3-analysis; only their pad state is here, because the sphere view shows it.
+This library knows nothing of a3-analysis or a3-mkv-format.
 
 `cmake/A3IemNodes.cmake` defines `a3_add_iem_nodes(<suffix> <juce target>)`, which this directory
 calls once as `a3_add_iem_nodes("" <juce target>)` to make `a3-iem`. A consumer can call it again
@@ -52,7 +60,10 @@ JOBS=2 ./test.sh                                           # build in build/, ru
 ```
 
 The tests are the ones from a3-core's `tests/engine/` that need only this library's files. Cases
-that need a3-core's engine (`SpatialConfig`, `DelayLoop`) stay there.
+that need a3-core's engine (`SpatialConfig`, `DelayLoop`) stay there. The spatial engine's tests run
+in `a3-spatial-tests`; its bed parity test (`SteadyBed.MatchesTheEnginesBed`) needs an a3-core
+checkout beside this one (`A3_LIBRARY_A3_CORE_CHECKOUT`, default `../a3-core`) and is left out
+without it.
 
 ## Licence
 

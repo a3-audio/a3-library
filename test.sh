@@ -10,9 +10,11 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BUILD="${A3_LIBRARY_BUILD:-$HERE/build}"
 RUNNER="$BUILD/tests/a3-library-tests"
+SPATIAL_RUNNER="$BUILD/tests/a3-spatial-tests"
 
 cmake -S "$HERE" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="${CMAKE_PREFIX_PATH:-$HOME/local/juce}" >/dev/null
 nice -n 19 cmake --build "$BUILD" -j"${JOBS:-2}"
 echo "=== a3-library-tests built $(date -r "$RUNNER" '+%F %T') ==="
+echo "=== a3-spatial-tests built $(date -r "$SPATIAL_RUNNER" '+%F %T') ==="
 ctest --test-dir "$BUILD" --output-on-failure "$@"
