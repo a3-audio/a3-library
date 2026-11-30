@@ -9,6 +9,10 @@ Imported on 2026-11-28 from a3-core `7daa7fbf` (history stays in a3-core). The d
 a3-core's, so `#include "a3-engine/Laws.h"`, `"a3-links/LinkPlan.h"` and `"a3-delay/DelayParameters.h"`
 compile unchanged.
 
+## Install from the A³ apt archive
+
+This repository ships no package of its own; its code is compiled into `a3-core-app`, `stemdeck` and `a3tunes`. Install those from the signed A³ apt archive: see [installing A³](https://a3-audio.github.io/a3-doc/configuration/install.html).
+
 ## Targets
 
 | Target | What | Links |
