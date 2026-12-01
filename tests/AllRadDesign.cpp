@@ -156,3 +156,27 @@ TEST (AllRadDesign, TheHostedEditorOffersNoOsc)
     EXPECT_FALSE (a3::AllRadDesigner::showsOscControls (*editor));
     EXPECT_FALSE (designer.listensForOsc());
 }
+
+// IEM's editor lays out in its own fixed pixels; a host scales it into the room it has (a3-core's SPEAKERS
+// page, A3 Tunes' layout window): aspect kept, all of it inside, as wide as the room or as tall.
+TEST (AllRadDesign, TheEditorIsScaledIntoTheRoomItIsGiven)
+{
+    juce::MessageManagerLock lock;
+    a3::AllRadDesigner designer;
+    auto editor = designer.createEditor();
+    ASSERT_NE (editor, nullptr);
+    juce::Component host;
+    host.setSize (2000, 1400);
+    host.addAndMakeVisible (*editor);
+    for (const auto room : { juce::Rectangle<int> (10, 20, 600, 400), juce::Rectangle<int> (0, 50, 480, 640),
+                             juce::Rectangle<int> (30, 0, 1900, 1000) })
+    {
+        a3::placeAllRadEditor (*editor, room);
+        const auto placed = editor->getBoundsInParent();
+        EXPECT_TRUE (room.expanded (1).contains (placed)) << placed.toString() << " in " << room.toString();
+        const bool fillsWidth = std::abs (placed.getWidth() - room.getWidth()) <= 2;
+        const bool fillsHeight = std::abs (placed.getHeight() - room.getHeight()) <= 2;
+        EXPECT_TRUE (fillsWidth || fillsHeight) << placed.toString() << " in " << room.toString();
+        EXPECT_GE (editor->getHeight(), 600) << "never below IEM's own minimum height, which its table needs";
+    }
+}

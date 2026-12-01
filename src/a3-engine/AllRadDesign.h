@@ -60,6 +60,11 @@ private:
     std::unique_ptr<Impl> impl;
 };
 
+// IEM's editor (from createEditor) scaled into `area` of its parent, aspect kept, all of it inside: as wide as
+// the area, or as tall when that is tighter, and never laid out below IEM's own minimum height (its table needs
+// it). a3-core's SPEAKERS page placement (its placeEditor), here for every host of the editor (A³ Tunes).
+void placeAllRadEditor (juce::AudioProcessorEditor&, juce::Rectangle<int> area);
+
 // One call of the above: layout + weights in, IEM's verbatim JSON out.
 std::optional<juce::String> designDecoder (const std::vector<Loudspeaker>&, AmbisonicWeights, juce::String& error);
 }

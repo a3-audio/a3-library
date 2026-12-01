@@ -235,6 +235,37 @@ bool AllRadDesigner::showsOscControls (const juce::Component& editor)
     return false;
 }
 
+namespace
+{
+// IEM's AllRADecoder editor lays out in its own fixed pixels: margins and the table's column take a fixed
+// width, the 3D view and the energy map share what is left. It is given a narrower width than its own minimum
+// (the 3D view a share of the table's column) and a height that fills the room, then scaled to the room.
+constexpr int iemTableColumn = 420;
+constexpr int iemFixedWidth = 2 * 30 + iemTableColumn + 20;   // margins, the table's column, the gap (its resized())
+constexpr float viewerShareOfTable = 0.6f;
+constexpr int editorWidth = iemFixedWidth + (int) (iemTableColumn * viewerShareOfTable);
+constexpr int editorMinHeight = 600;   // IEM's own minimum: below it the table's column runs out
+}
+
+void placeAllRadEditor (juce::AudioProcessorEditor& editor, juce::Rectangle<int> area)
+{
+    if (area.isEmpty())
+        return;
+    const auto widthScale = (float) area.getWidth() / (float) editorWidth;
+    const int height = juce::jmax (editorMinHeight, (int) ((float) area.getHeight() / widthScale));
+    const auto scale = juce::jmin (widthScale, (float) area.getHeight() / (float) height);
+    const auto left = (float) area.getX() + ((float) area.getWidth() - (float) editorWidth * scale) * 0.5f;
+    const auto transform = juce::AffineTransform::scale (scale).translated (left, (float) area.getY());
+    if (transform != editor.getTransform())
+    {
+        editor.setTransform (transform);
+        // A transform alone moves no child: the 3D view's OpenGL window follows only a move or a resize of
+        // its own, so the editor is laid out once more at another height.
+        editor.setBounds (0, 0, editorWidth, height + 1);
+    }
+    editor.setBounds (0, 0, editorWidth, height);
+}
+
 std::optional<juce::String> designDecoder (const std::vector<Loudspeaker>& speakers, AmbisonicWeights weights, juce::String& error)
 {
     AllRadDesigner designer;
