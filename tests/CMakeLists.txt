@@ -13,14 +13,16 @@ target_compile_options(a3-library-reference PRIVATE -w)   # upstream code, uncha
 
 add_executable(a3-library-tests Laws.cpp PurestGain.cpp DelayParameters.cpp LinkMap.cpp LinkPlan.cpp
     JuceEnvironment.cpp IemCompileTrial.cpp IemNode.cpp Layout.cpp AllRadDesign.cpp ZoneNoise.cpp DualDelay.cpp
-    SpatialLaw.cpp Buses.cpp)
+    SpatialLaw.cpp Buses.cpp ZoneFiles.cpp ZoneDecoder.cpp)
 target_include_directories(a3-library-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(a3-library-tests PRIVATE a3-engine-core a3-delay a3-links a3-iem a3-spatial-law a3-library-reference
     GTest::gtest GTest::gtest_main)
 target_compile_definitions(a3-library-tests PRIVATE
     A3_CURVES_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/data/curves-golden.json"
     A3_IEM_PRESETS_DIR="${PROJECT_SOURCE_DIR}/third_party/IEMPluginSuite/SimpleDecoder/Source/Presets"
-    A3_SPATIAL_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/spatial")
+    A3_SPATIAL_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/spatial"
+    A3_SPATIAL_BOOTH_6_1_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/spatial-booth-6.1"
+    A3_ZONE_GOLDEN_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/zone-golden")
 include(GoogleTest)
 gtest_discover_tests(a3-library-tests)
 

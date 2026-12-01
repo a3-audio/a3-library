@@ -6,6 +6,8 @@
 namespace a3test
 {
 inline const juce::File shippedSpatialDirectory { A3_SPATIAL_DATA };
+// a3-core's 6.1 booth variant (tests/engine/data/spatial-reaper-booth-6.1): a sub and six tops, two channels routed nowhere.
+inline const juce::File booth61SpatialDirectory { A3_SPATIAL_BOOTH_6_1_DATA };
 
 // A scratch copy of a spatial directory the test may break.
 struct ScratchDirectory

@@ -189,7 +189,10 @@ function(a3_add_iem_nodes SUFFIX JUCE_TARGET)
     target_compile_options(a3-iem-layout${SUFFIX} PRIVATE -Wall -Wextra -Werror=switch
         -Wno-ignored-qualifiers -Wno-sign-compare)
 
-    add_library(a3-iem${SUFFIX} STATIC ${A3_IEM_NODES_DIR}/IemNode.cpp)
+    # The zone files and the zone decoder (moved from a3-core): what a program needs to read a Core
+    # speaker variant and decode a 3rd-order bus to it, the same way the Core does.
+    add_library(a3-iem${SUFFIX} STATIC ${A3_IEM_NODES_DIR}/IemNode.cpp ${A3_IEM_NODES_DIR}/ZoneFiles.cpp
+        ${A3_IEM_NODES_DIR}/ZoneDecoder.cpp)
     target_include_directories(a3-iem${SUFFIX} PUBLIC ${A3_IEM_PUBLIC_INCLUDE_DIR} ${A3_SOURCE_ROOT})
     target_include_directories(a3-iem${SUFFIX} PRIVATE ${A3_IEM_NODES_DIR})
     target_link_libraries(a3-iem${SUFFIX} PUBLIC ${JUCE_TARGET} a3-iem-layout${SUFFIX} PRIVATE ${MultiEncoder_TARGET} ${SimpleDecoder_TARGET} ${BinauralDecoder_TARGET} ${DualDelay_TARGET}
