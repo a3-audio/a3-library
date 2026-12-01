@@ -68,6 +68,14 @@ target_include_directories(a3-links PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(a3-links PUBLIC ${a3_library_juce} PkgConfig::JACK)
 target_compile_options(a3-links PRIVATE -Wall -Wextra -Werror=switch)
 
+# The JACK client with N named output ports (and optional input ports) over the linker: one for StemDeck's decks
+# and A3 Tunes' speakers (moved from StemDeck 2026-12-01). JUCE's own JACK device mirrors the port count of the
+# client it connects to, so it cannot name its ports or have more than the card has. juce_audio_basics (the
+# source it plays) and juce_events (the linker's timer) from the program's JUCE.
+add_library(a3-jack-output STATIC src/a3-links/JackOutput.cpp src/a3-links/PortRenderer.cpp)
+target_link_libraries(a3-jack-output PUBLIC a3-links)
+target_compile_options(a3-jack-output PRIVATE -Wall -Wextra -Werror=switch)
+
 # The IEM nodes as a3-iem; a3_add_iem_nodes stays callable for a second JUCE build (a3-core's
 # VST3-host null tests) under another suffix.
 include(cmake/A3IemNodes.cmake)
