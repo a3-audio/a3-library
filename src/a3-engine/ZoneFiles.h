@@ -92,7 +92,8 @@ juce::var defaultZoneParameters();
 // point at an installed one). An installed variant (a3-core's) never is. a3-core's isUserVariant.
 bool isOwnZoneVariant (const juce::File& directory, const juce::File& root);
 // Why `name` cannot name a new variant in `root` ("" when it can), in plain words: blank, a slash or a
-// backslash, a dot (no hidden folder, no "..", no extension), a control character, or a folder of that
+// backslash, a leading dot or ".." anywhere (no hidden folder, no path; an inner dot as in "Club 5.1" is
+// fine, and exactly as strict as isOwnZoneVariant), a control character, or a folder of that
 // name, ignoring case, is there.
 juce::String zoneVariantNameRefusal (const juce::File& root, const juce::String& name);
 // <root>/<name>/ holding <zone>.decoder.json, <zone>.parameters.json and variant.json {"name": name}.

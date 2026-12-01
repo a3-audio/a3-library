@@ -250,8 +250,9 @@ juce::String zoneVariantNameRefusal (const juce::File& root, const juce::String&
         return "a name must not be blank";
     if (name.containsChar ('/') || name.containsChar ('\\'))
         return "a name must not hold a slash";
-    if (name.containsChar ('.'))
-        return "a name must not hold a dot";
+    // Exactly isOwnZoneVariant's rule, so a name accepted here can always be found, replaced and deleted.
+    if (name.startsWithChar ('.') || name.contains (".."))
+        return "a name must not start with a dot or hold two dots in a row";
     if (holdsControlCharacter (name))
         return "a name must not hold a tab or a line break";
     if (folderNamedExists (root, name))

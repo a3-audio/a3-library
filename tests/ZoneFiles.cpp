@@ -294,7 +294,7 @@ TEST (ZoneVariantWrite, NamesThatCollideOrHoldAPathAreRefusedInPlainWords)
     WriteRoot tree;
     juce::String error;
     ASSERT_TRUE (a3::saveZoneVariant (tree.root, "Club", "main", shippedDecoderText(), shippedParameters(), error)) << error;
-    for (const auto* name : { "", "   ", "a/b", "a\\b", "5.1", ".hidden", "..", "Club", "club", "tab\there" })
+    for (const auto* name : { "", "   ", "a/b", "a\\b", ".5", ".hidden", "..", "a..b", "Club...", "Club", "club", "tab\there" })
     {
         EXPECT_TRUE (a3::zoneVariantNameRefusal (tree.root, name).isNotEmpty()) << "'" << name << "'";
         EXPECT_FALSE (a3::saveZoneVariant (tree.root, name, "main", shippedDecoderText(), shippedParameters(), error)) << name;
@@ -302,10 +302,37 @@ TEST (ZoneVariantWrite, NamesThatCollideOrHoldAPathAreRefusedInPlainWords)
     }
     EXPECT_EQ (tree.entries(), juce::StringArray { "Club" }) << "nothing written for a refused name";
     EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "Club"), "a layout named Club exists");
-    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "5.1"), "a name must not hold a dot");
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, ".5"), "a name must not start with a dot or hold two dots in a row");
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "a..b"), "a name must not start with a dot or hold two dots in a row");
     EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "a/b"), "a name must not hold a slash");
     EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, " "), "a name must not be blank");
     EXPECT_TRUE (a3::zoneVariantNameRefusal (tree.root, "Club 5-1").isEmpty());
+    EXPECT_TRUE (a3::zoneVariantNameRefusal (tree.root, "Club 5.1").isEmpty()) << "an inner dot is fine";
+}
+
+TEST (ZoneVariantWrite, ANameWithAnInnerDotIsSavedFoundReplacedAndDeleted)
+{
+    WriteRoot tree;
+    juce::String error;
+    const juce::String name = "Club 5.1";
+    ASSERT_TRUE (a3::zoneVariantNameRefusal (tree.root, name).isEmpty());
+    const auto saved = a3::saveZoneVariant (tree.root, name, "main", shippedDecoderText(), shippedParameters(), error);
+    ASSERT_TRUE (saved) << error;
+    EXPECT_EQ (saved->getFileName(), name);
+    EXPECT_TRUE (a3::isOwnZoneVariant (*saved, tree.root));
+    EXPECT_EQ (a3::zoneVariants (tree.root, {}), (std::vector<juce::File> { *saved }));
+    EXPECT_EQ (a3::zoneVariantName (*saved, tree.root), name);
+
+    const auto replaced = a3::replaceZoneVariant (*saved, tree.root, "main", boothDecoderText(), boothParameters(), error);
+    ASSERT_TRUE (replaced) << error;
+    EXPECT_EQ (*replaced, *saved);
+    EXPECT_EQ (saved->getChildFile ("main.decoder.json").loadFileAsString(), boothDecoderText());
+    EXPECT_EQ (tree.entries(), juce::StringArray { name });
+
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, name), "a layout named " + name + " exists");
+    ASSERT_TRUE (a3::deleteZoneVariant (*saved, tree.root).wasOk());
+    EXPECT_FALSE (saved->exists());
+    EXPECT_TRUE (tree.entries().isEmpty());
 }
 
 TEST (ZoneVariantWrite, AnOwnVariantIsReplacedWhole)
