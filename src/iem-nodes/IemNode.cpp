@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "IemNode.h"
 #include "IemProcessorFactories.h"
+#include <stdexcept>
 
 namespace a3
 {
@@ -51,6 +52,21 @@ std::unique_ptr<IemNode> IemNode::create (IemKind kind, int numInputs, int numOu
     if (parts.processor == nullptr)
         return nullptr;
     return std::unique_ptr<IemNode> (new IemNode (std::move (parts)));
+}
+
+std::unique_ptr<IemNode> createIemNode (IemKind kind, int numInputs, int numOutputs, const juce::String& what)
+{
+    auto node = IemNode::create (kind, numInputs, numOutputs);
+    if (node == nullptr)
+        throw std::runtime_error ((what + ": IEM refused " + juce::String (numInputs) + " in / "
+                                   + juce::String (numOutputs) + " out").toStdString());
+    return node;
+}
+
+void requireOk (const juce::Result& result, const juce::String& what)
+{
+    if (result.failed())
+        throw std::runtime_error ((what + ": " + result.getErrorMessage()).toStdString());
 }
 
 IemNode::IemNode (Parts p) : parts (std::move (p)) {}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <gtest/gtest.h>
 #include <cstdlib>
+#include <stdexcept>
 #include <unistd.h>
 #include "IemNode.h"
 #include "TestSignals.h"
@@ -336,4 +337,32 @@ TEST (IemNode, StereoEncoderPoseChangeTakesEffectWithoutAMessageThread)
     node->setStereoPose ({ 90.0f, 0.0f, 0.0f, 0.0f });   // no message loop runs in this test
     const auto moved = render (*node, stereoDc (0.5f, 0.5f, 256), busChannels, { 64 });
     EXPECT_GT (settled (moved, acnY), 0.9f);
+}
+
+TEST (IemNode, ARefusedLayoutThrowsNamingWhatAsked)
+{
+    EXPECT_TRUE (a3::createIemNode (a3::IemKind::stereoEncoder, 2, 16, "deck") != nullptr);
+    try
+    {
+        a3::createIemNode (a3::IemKind::stereoEncoder, 1, 16, "deck");
+        FAIL() << "a 1-in StereoEncoder was built";
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_STREQ (e.what(), "deck: IEM refused 1 in / 16 out");
+    }
+}
+
+TEST (IemNode, AFailedResultThrowsNamingTheFile)
+{
+    EXPECT_NO_THROW (a3::requireOk (juce::Result::ok(), "x.parameters.json"));
+    try
+    {
+        a3::requireOk (juce::Result::fail ("unknown IEM parameter: weightz"), "x.parameters.json");
+        FAIL() << "a failure passed";
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_STREQ (e.what(), "x.parameters.json: unknown IEM parameter: weightz");
+    }
 }

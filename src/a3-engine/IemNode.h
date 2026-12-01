@@ -69,4 +69,9 @@ private:
     juce::MidiBuffer noMidi;
     int blockSize = 0;
 };
+
+// The constructor and a setter's result, with a refusal as std::runtime_error naming `what` (the node or
+// its file): "<what>: IEM refused <in> in / <out> out", "<what>: <IEM's reason>". Off the audio thread.
+std::unique_ptr<IemNode> createIemNode (IemKind, int numInputs, int numOutputs, const juce::String& what);
+void requireOk (const juce::Result&, const juce::String& what);
 }
