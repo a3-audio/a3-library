@@ -108,4 +108,223 @@ juce::String zoneVariantName (const juce::File& directory, const juce::File& use
             return named;
     return directory.getFileName();
 }
+
+namespace
+{
+const juce::String stagingName = ".staging";
+
+double numberOr (const juce::var& object, const char* id, double fallback)
+{
+    const auto value = object.getProperty (id, juce::var());
+    return (value.isInt() || value.isInt64() || value.isDouble()) ? (double) value : fallback;
+}
+
+// SimpleDecoder's "weights" choice for what IEM's designed file says (SimpleDecoder applies its own parameter).
+double simpleDecoderWeights (const juce::String& fileWeights)
+{
+    if (fileWeights.equalsIgnoreCase ("maxrE"))
+        return 1.0;
+    if (fileWeights.equalsIgnoreCase ("inPhase"))
+        return 2.0;
+    return 0.0;
+}
+
+bool holdsControlCharacter (const juce::String& name)
+{
+    for (auto p = name.getCharPointer(); ! p.isEmpty(); ++p)
+        if (*p < 0x20 || *p == 0x7f)
+            return true;
+    return false;
+}
+
+bool folderNamedExists (const juce::File& root, const juce::String& name)
+{
+    for (const auto& child : root.findChildFiles (juce::File::findFilesAndDirectories, false))
+        if (child.getFileName().equalsIgnoreCase (name))
+            return true;
+    return false;
+}
+
+// The staging folder goes once nothing is staged in it any more.
+void tidyStaging (const juce::File& root)
+{
+    const auto staging = root.getChildFile (stagingName);
+    if (staging.isDirectory() && staging.findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty())
+        staging.deleteFile();
+}
+
+// The variant written into <root>/.staging/<name> and read back; nullopt (the staged copy gone) when it
+// cannot be written or does not load.
+std::optional<juce::File> stage (const juce::File& root, const juce::String& name, const juce::String& zone,
+                                 const juce::String& decoderJson, const juce::var& parameters, juce::String& error)
+{
+    const auto staged = root.getChildFile (stagingName).getChildFile (name);
+    const auto discard = [&] (const juce::String& why) -> std::optional<juce::File>
+    {
+        staged.deleteRecursively();
+        tidyStaging (root);
+        error = why;
+        return std::nullopt;
+    };
+    staged.deleteRecursively();   // only ever a leftover of an interrupted save of this very name
+    if (parameters.getDynamicObject() == nullptr)
+        return discard (zone + ".parameters.json: expected a JSON object {id: value}");
+    if (! staged.createDirectory())
+        return discard ("cannot create " + staged.getFullPathName());
+    if (const auto written = writeZoneFiles (staged, zone, decoderJson, parameters); written.failed())
+        return discard (written.getErrorMessage());
+    auto named = juce::var (new juce::DynamicObject());
+    named.getDynamicObject()->setProperty ("name", name);
+    const auto variantFile = staged.getChildFile ("variant.json");
+    if (! variantFile.replaceWithText (juce::JSON::toString (named) + "\n", false, false, "\n"))
+        return discard ("cannot write " + variantFile.getFullPathName());
+    juce::String refusal;
+    if (! loadZone (staged, zone, refusal))
+        return discard (refusal);
+    return staged;
+}
+}
+
+juce::Result writeZoneFiles (const juce::File& directory, const juce::String& zone, const juce::String& decoderJson,
+                             const juce::var& parameters)
+{
+    const auto decoder = directory.getChildFile (zone + ".decoder.json");
+    const auto values = directory.getChildFile (zone + ".parameters.json");
+    if (! decoder.replaceWithText (decoderJson, false, false, nullptr))
+        return juce::Result::fail ("cannot write " + decoder.getFullPathName());
+    if (! values.replaceWithText (juce::JSON::toString (parameters) + "\n", false, false, "\n"))
+        return juce::Result::fail ("cannot write " + values.getFullPathName());
+    return juce::Result::ok();
+}
+
+ZoneCrossover zoneCrossoverOf (const juce::var& parameters)
+{
+    ZoneCrossover crossover;
+    if (juce::roundToInt (numberOr (parameters, "swMode", 0)) == 1)
+        crossover.subChannel = juce::roundToInt (numberOr (parameters, "swChannel", 1));
+    crossover.crossoverHz = (float) numberOr (parameters, "lowPassFrequency", crossover.crossoverHz);
+    return crossover;
+}
+
+juce::var designedZoneParameters (const juce::var& base, int subChannel, float crossoverHz, const juce::String& designedJson)
+{
+    auto edited = base.getDynamicObject() != nullptr ? base.clone() : juce::var (new juce::DynamicObject());
+    auto* values = edited.getDynamicObject();
+    values->setProperty ("swMode", subChannel > 0 ? 1.0 : 0.0);
+    if (subChannel > 0)
+        values->setProperty ("swChannel", (double) subChannel);
+    values->setProperty ("lowPassFrequency", (double) crossoverHz);
+    values->setProperty ("highPassFrequency", (double) crossoverHz);
+    values->setProperty ("weights", simpleDecoderWeights (juce::JSON::parse (designedJson)["Decoder"]["Weights"].toString()));
+    return edited;
+}
+
+juce::var defaultZoneParameters()
+{
+    auto values = juce::var (new juce::DynamicObject());
+    auto* object = values.getDynamicObject();
+    object->setProperty ("highPassFrequency", 150.0);
+    object->setProperty ("inputOrderSetting", 0.0);
+    object->setProperty ("lowPassFrequency", 150.0);
+    object->setProperty ("lowPassGain", 0.0);
+    object->setProperty ("overallGain", 0.0);
+    object->setProperty ("swChannel", 1.0);
+    object->setProperty ("swMode", 1.0);
+    object->setProperty ("useSN3D", 1.0);
+    object->setProperty ("weights", 2.0);
+    return values;
+}
+
+bool isOwnZoneVariant (const juce::File& directory, const juce::File& root)
+{
+    // The parent must be the root itself, by path: a path holding ".." never matches, and a link could point anywhere.
+    return root != juce::File() && directory.getParentDirectory() == root && ! directory.getFileName().startsWithChar ('.')
+        && ! directory.getFileName().contains ("..") && directory.isDirectory() && ! directory.isSymbolicLink()
+        && ! root.isSymbolicLink();
+}
+
+juce::String zoneVariantNameRefusal (const juce::File& root, const juce::String& name)
+{
+    if (name.trim().isEmpty())
+        return "a name must not be blank";
+    if (name.containsChar ('/') || name.containsChar ('\\'))
+        return "a name must not hold a slash";
+    if (name.containsChar ('.'))
+        return "a name must not hold a dot";
+    if (holdsControlCharacter (name))
+        return "a name must not hold a tab or a line break";
+    if (folderNamedExists (root, name))
+        return "a layout named " + name + " exists";
+    return {};
+}
+
+std::optional<juce::File> saveZoneVariant (const juce::File& root, const juce::String& name, const juce::String& zone,
+                                           const juce::String& decoderJson, const juce::var& parameters, juce::String& error)
+{
+    error = zoneVariantNameRefusal (root, name);
+    if (error.isNotEmpty())
+        return std::nullopt;
+    if (! root.createDirectory())
+    {
+        error = "cannot create " + root.getFullPathName();
+        return std::nullopt;
+    }
+    const auto staged = stage (root, name, zone, decoderJson, parameters, error);
+    if (! staged)
+        return std::nullopt;
+    const auto target = root.getChildFile (name);
+    if (! staged->moveFileTo (target))
+    {
+        staged->deleteRecursively();
+        tidyStaging (root);
+        error = "cannot move " + staged->getFullPathName() + " to " + target.getFullPathName();
+        return std::nullopt;
+    }
+    tidyStaging (root);
+    error = {};
+    return target;
+}
+
+std::optional<juce::File> replaceZoneVariant (const juce::File& existing, const juce::File& root, const juce::String& zone,
+                                              const juce::String& decoderJson, const juce::var& parameters, juce::String& error)
+{
+    if (! isOwnZoneVariant (existing, root))
+    {
+        error = existing.getFullPathName() + " is not one of your own layouts (" + root.getFullPathName() + "): it is never written";
+        return std::nullopt;
+    }
+    const auto name = existing.getFileName();
+    const auto staged = stage (root, name, zone, decoderJson, parameters, error);
+    if (! staged)
+        return std::nullopt;
+    const auto previous = root.getChildFile (stagingName).getChildFile (name + ".previous");
+    previous.deleteRecursively();
+    const auto fail = [&] (const juce::String& why) -> std::optional<juce::File>
+    {
+        staged->deleteRecursively();
+        tidyStaging (root);
+        error = why;
+        return std::nullopt;
+    };
+    if (! existing.moveFileTo (previous))
+        return fail ("cannot move " + existing.getFullPathName() + " aside");
+    if (! staged->moveFileTo (existing))
+    {
+        previous.moveFileTo (existing);
+        return fail ("cannot move " + staged->getFullPathName() + " to " + existing.getFullPathName());
+    }
+    previous.deleteRecursively();
+    tidyStaging (root);
+    error = {};
+    return existing;
+}
+
+juce::Result deleteZoneVariant (const juce::File& directory, const juce::File& root)
+{
+    if (! isOwnZoneVariant (directory, root))
+        return juce::Result::fail (directory.getFullPathName() + " is not one of your own layouts (" + root.getFullPathName()
+                                   + "): only those can be deleted");
+    return directory.deleteRecursively (false) ? juce::Result::ok()
+                                               : juce::Result::fail ("cannot delete " + directory.getFullPathName());
+}
 }

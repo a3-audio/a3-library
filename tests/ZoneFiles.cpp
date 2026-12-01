@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include "SpatialTestData.h"
 #include "ZoneFiles.h"
+#include <map>
 
 namespace
 {
@@ -202,4 +203,197 @@ TEST (ZoneVariants, NamesAsTheCoreShowsThem)
     const auto broken = tree.variant ("usr/broken");
     broken.getChildFile ("variant.json").replaceWithText ("{ not json");
     EXPECT_EQ (a3::zoneVariantName (broken, user), "broken");
+}
+
+// Writing a zone variant of one's own (A3 Tunes' layout editor): the three files, staged, read back
+// through loadZone before they are kept, so a variant that does not load is never left behind.
+namespace
+{
+struct WriteRoot
+{
+    WriteRoot() { root.createDirectory(); }
+    ~WriteRoot() { root.getParentDirectory().deleteRecursively(); }
+
+    juce::StringArray entries() const   // every name directly in the root, hidden ones included
+    {
+        juce::StringArray names;
+        for (const auto& child : root.findChildFiles (juce::File::findFilesAndDirectories, false))
+            names.add (child.getFileName());
+        names.sort (false);
+        return names;
+    }
+
+    juce::File root = juce::File::createTempFile ("a3-variants").getChildFile ("layouts");
+};
+
+juce::String shippedDecoderText()
+{
+    return a3test::shippedSpatialDirectory.getChildFile ("main.decoder.json").loadFileAsString();
+}
+
+juce::var shippedParameters()
+{
+    return juce::JSON::parse (a3test::shippedSpatialDirectory.getChildFile ("main.parameters.json").loadFileAsString());
+}
+
+// The 6.1 booth's design, saved as a main zone: another layout to replace one with.
+juce::String boothDecoderText()
+{
+    return a3test::booth61SpatialDirectory.getChildFile ("booth.decoder.json").loadFileAsString();
+}
+
+juce::var boothParameters()
+{
+    return juce::JSON::parse (a3test::booth61SpatialDirectory.getChildFile ("booth.parameters.json").loadFileAsString());
+}
+
+std::map<juce::String, juce::String> filesIn (const juce::File& directory)
+{
+    std::map<juce::String, juce::String> files;
+    for (const auto& file : directory.findChildFiles (juce::File::findFiles, true))
+        files[file.getRelativePathFrom (directory)] = file.loadFileAsString();
+    return files;
+}
+}
+
+TEST (ZoneVariantWrite, TheThreeFilesAreWrittenAndReadBack)
+{
+    WriteRoot tree;
+    juce::String error;
+    const auto saved = a3::saveZoneVariant (tree.root, "Club 4", "main", shippedDecoderText(), shippedParameters(), error);
+    ASSERT_TRUE (saved.has_value()) << error;
+    EXPECT_EQ (*saved, tree.root.getChildFile ("Club 4"));
+    EXPECT_TRUE (error.isEmpty());
+    EXPECT_EQ (saved->getChildFile ("main.decoder.json").loadFileAsString(), shippedDecoderText()) << "IEM's file, verbatim";
+    EXPECT_EQ (juce::JSON::toString (juce::JSON::parse (saved->getChildFile ("main.parameters.json").loadFileAsString())),
+               juce::JSON::toString (shippedParameters()));
+    EXPECT_EQ (a3::zoneVariantName (*saved, {}), "Club 4") << "variant.json names it";
+    EXPECT_EQ (filesIn (*saved).size(), 3u);
+    EXPECT_TRUE (a3::loadZone (*saved, "main", error).has_value()) << error;
+    EXPECT_EQ (tree.entries(), juce::StringArray { "Club 4" }) << "no staging folder left behind";
+}
+
+TEST (ZoneVariantWrite, AVariantThatDoesNotLoadIsNeverLeftBehind)
+{
+    WriteRoot tree;
+    juce::String error;
+    // IEM's file without its routing: written, then refused by the read back.
+    auto broken = juce::JSON::parse (shippedDecoderText());
+    broken["Decoder"].getDynamicObject()->removeProperty ("Routing");
+    EXPECT_FALSE (a3::saveZoneVariant (tree.root, "Club", "main", juce::JSON::toString (broken), shippedParameters(), error));
+    EXPECT_TRUE (error.startsWith ("main.decoder.json: ")) << error;
+    EXPECT_TRUE (tree.entries().isEmpty()) << tree.entries().joinIntoString (", ");
+
+    EXPECT_FALSE (a3::saveZoneVariant (tree.root, "Club", "main", shippedDecoderText(), juce::var ("not an object"), error));
+    EXPECT_TRUE (error.isNotEmpty());
+    EXPECT_TRUE (tree.entries().isEmpty()) << tree.entries().joinIntoString (", ");
+}
+
+TEST (ZoneVariantWrite, NamesThatCollideOrHoldAPathAreRefusedInPlainWords)
+{
+    WriteRoot tree;
+    juce::String error;
+    ASSERT_TRUE (a3::saveZoneVariant (tree.root, "Club", "main", shippedDecoderText(), shippedParameters(), error)) << error;
+    for (const auto* name : { "", "   ", "a/b", "a\\b", "5.1", ".hidden", "..", "Club", "club", "tab\there" })
+    {
+        EXPECT_TRUE (a3::zoneVariantNameRefusal (tree.root, name).isNotEmpty()) << "'" << name << "'";
+        EXPECT_FALSE (a3::saveZoneVariant (tree.root, name, "main", shippedDecoderText(), shippedParameters(), error)) << name;
+        EXPECT_EQ (error, a3::zoneVariantNameRefusal (tree.root, name));
+    }
+    EXPECT_EQ (tree.entries(), juce::StringArray { "Club" }) << "nothing written for a refused name";
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "Club"), "a layout named Club exists");
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "5.1"), "a name must not hold a dot");
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, "a/b"), "a name must not hold a slash");
+    EXPECT_EQ (a3::zoneVariantNameRefusal (tree.root, " "), "a name must not be blank");
+    EXPECT_TRUE (a3::zoneVariantNameRefusal (tree.root, "Club 5-1").isEmpty());
+}
+
+TEST (ZoneVariantWrite, AnOwnVariantIsReplacedWhole)
+{
+    WriteRoot tree;
+    juce::String error;
+    const auto club = a3::saveZoneVariant (tree.root, "Club", "main", shippedDecoderText(), shippedParameters(), error);
+    ASSERT_TRUE (club) << error;
+    const auto replaced = a3::replaceZoneVariant (*club, tree.root, "main", boothDecoderText(), boothParameters(), error);
+    ASSERT_TRUE (replaced) << error;
+    EXPECT_EQ (*replaced, *club);
+    EXPECT_EQ (club->getChildFile ("main.decoder.json").loadFileAsString(), boothDecoderText());
+    const auto zone = a3::loadZone (*club, "main", error);
+    ASSERT_TRUE (zone) << error;
+    EXPECT_EQ (zone->layout.numOutputs(), 9);
+    EXPECT_EQ (a3::zoneVariantName (*club, {}), "Club");
+    EXPECT_EQ (tree.entries(), juce::StringArray { "Club" });
+}
+
+TEST (ZoneVariantWrite, AFailedReplaceKeepsTheOldOne)
+{
+    WriteRoot tree;
+    juce::String error;
+    const auto club = a3::saveZoneVariant (tree.root, "Club", "main", shippedDecoderText(), shippedParameters(), error);
+    ASSERT_TRUE (club) << error;
+    const auto before = filesIn (*club);
+    EXPECT_FALSE (a3::replaceZoneVariant (*club, tree.root, "main", "{ not json", shippedParameters(), error));
+    EXPECT_TRUE (error.isNotEmpty());
+    EXPECT_EQ (filesIn (*club), before);
+    EXPECT_EQ (tree.entries(), juce::StringArray { "Club" });
+}
+
+// Only a direct, visible, real child of the root is one's own: an installed variant (a3-core's) is
+// never written or deleted, nor a link that points at one.
+TEST (ZoneVariantWrite, OnlyOwnVariantsAreReplacedOrDeleted)
+{
+    WriteRoot tree;
+    ScratchDirectory core;
+    const auto coreFiles = filesIn (core.root());
+    juce::String error;
+    EXPECT_FALSE (a3::isOwnZoneVariant (core.root(), tree.root));
+    EXPECT_FALSE (a3::replaceZoneVariant (core.root(), tree.root, "main", boothDecoderText(), boothParameters(), error));
+    EXPECT_TRUE (error.isNotEmpty());
+    EXPECT_TRUE (a3::deleteZoneVariant (core.root(), tree.root).failed());
+
+    const auto link = tree.root.getChildFile ("linked");
+    ASSERT_TRUE (core.root().createSymbolicLink (link, true));
+    EXPECT_FALSE (a3::isOwnZoneVariant (link, tree.root));
+    EXPECT_FALSE (a3::replaceZoneVariant (link, tree.root, "main", boothDecoderText(), boothParameters(), error));
+    EXPECT_TRUE (a3::deleteZoneVariant (link, tree.root).failed());
+    EXPECT_EQ (filesIn (core.root()), coreFiles) << "an installed variant is never written";
+
+    const auto own = a3::saveZoneVariant (tree.root, "Mine", "main", shippedDecoderText(), shippedParameters(), error);
+    ASSERT_TRUE (own) << error;
+    EXPECT_TRUE (a3::isOwnZoneVariant (*own, tree.root));
+    EXPECT_TRUE (a3::deleteZoneVariant (*own, tree.root).wasOk());
+    EXPECT_FALSE (own->exists());
+    EXPECT_FALSE (a3::isOwnZoneVariant (tree.root.getChildFile (".staging"), tree.root));
+}
+
+// What the Core's SPEAKERS page writes beside a designed decoder: the file's parameters with the sub,
+// the crossover and IEM's weights of the design (SimpleDecoder applies its own weights parameter).
+TEST (ZoneVariantWrite, TheParametersOfADesignCarryTheSubCrossoverAndWeights)
+{
+    auto designed = juce::JSON::parse (shippedDecoderText());
+    designed["Decoder"].getDynamicObject()->setProperty ("Weights", "maxrE");
+    const auto base = shippedParameters();
+    const auto values = a3::designedZoneParameters (base, 3, 120.0f, juce::JSON::toString (designed));
+    EXPECT_EQ ((double) values["swMode"], 1.0);
+    EXPECT_EQ ((double) values["swChannel"], 3.0);
+    EXPECT_EQ ((double) values["lowPassFrequency"], 120.0);
+    EXPECT_EQ ((double) values["highPassFrequency"], 120.0);
+    EXPECT_EQ ((double) values["weights"], 1.0);
+    EXPECT_EQ ((double) values["useSN3D"], 1.0) << "the rest as the base has it";
+    EXPECT_EQ ((double) base["swChannel"], 1.0) << "the base is not changed";
+
+    const auto noSub = a3::designedZoneParameters (base, 0, 150.0f, shippedDecoderText());
+    EXPECT_EQ ((double) noSub["swMode"], 0.0);
+    EXPECT_EQ ((double) noSub["weights"], 2.0) << "the shipped design is inPhase";
+
+    EXPECT_EQ (a3::zoneCrossoverOf (base).subChannel, 1);
+    EXPECT_EQ (a3::zoneCrossoverOf (base).crossoverHz, 150.0f);
+    EXPECT_EQ (a3::zoneCrossoverOf (noSub).subChannel, 0);
+    EXPECT_EQ (a3::zoneCrossoverOf (juce::var()).crossoverHz, 150.0f);
+}
+
+// A new layout starts from the parameters a3-core ships for its main zone.
+TEST (ZoneVariantWrite, ANewLayoutStartsFromTheCoresShippedParameters)
+{
+    EXPECT_EQ (juce::JSON::toString (a3::defaultZoneParameters()), juce::JSON::toString (shippedParameters()));
 }
