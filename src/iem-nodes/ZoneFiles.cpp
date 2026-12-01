@@ -153,10 +153,11 @@ void tidyStaging (const juce::File& root)
         staging.deleteFile();
 }
 
-// The variant written into <root>/.staging/<name> and read back; nullopt (the staged copy gone) when it
-// cannot be written or does not load.
-std::optional<juce::File> stage (const juce::File& root, const juce::String& name, const juce::String& zone,
-                                 const juce::String& decoderJson, const juce::var& parameters, juce::String& error)
+// The variant written into <root>/.staging/<name> (variant.json naming it `shownName`) and read back;
+// nullopt (the staged copy gone) when it cannot be written or does not load.
+std::optional<juce::File> stage (const juce::File& root, const juce::String& name, const juce::String& shownName,
+                                 const juce::String& zone, const juce::String& decoderJson, const juce::var& parameters,
+                                 juce::String& error)
 {
     const auto staged = root.getChildFile (stagingName).getChildFile (name);
     const auto discard = [&] (const juce::String& why) -> std::optional<juce::File>
@@ -174,7 +175,7 @@ std::optional<juce::File> stage (const juce::File& root, const juce::String& nam
     if (const auto written = writeZoneFiles (staged, zone, decoderJson, parameters); written.failed())
         return discard (written.getErrorMessage());
     auto named = juce::var (new juce::DynamicObject());
-    named.getDynamicObject()->setProperty ("name", name);
+    named.getDynamicObject()->setProperty ("name", shownName);
     const auto variantFile = staged.getChildFile ("variant.json");
     if (! variantFile.replaceWithText (juce::JSON::toString (named) + "\n", false, false, "\n"))
         return discard ("cannot write " + variantFile.getFullPathName());
@@ -269,7 +270,7 @@ std::optional<juce::File> saveZoneVariant (const juce::File& root, const juce::S
         error = "cannot create " + root.getFullPathName();
         return std::nullopt;
     }
-    const auto staged = stage (root, name, zone, decoderJson, parameters, error);
+    const auto staged = stage (root, name, name, zone, decoderJson, parameters, error);
     if (! staged)
         return std::nullopt;
     const auto target = root.getChildFile (name);
@@ -294,7 +295,7 @@ std::optional<juce::File> replaceZoneVariant (const juce::File& existing, const 
         return std::nullopt;
     }
     const auto name = existing.getFileName();
-    const auto staged = stage (root, name, zone, decoderJson, parameters, error);
+    const auto staged = stage (root, name, zoneVariantName (existing, {}), zone, decoderJson, parameters, error);
     if (! staged)
         return std::nullopt;
     const auto previous = root.getChildFile (stagingName).getChildFile (name + ".previous");

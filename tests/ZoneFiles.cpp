@@ -323,6 +323,11 @@ TEST (ZoneVariantWrite, AnOwnVariantIsReplacedWhole)
     EXPECT_EQ (zone->layout.numOutputs(), 9);
     EXPECT_EQ (a3::zoneVariantName (*club, {}), "Club");
     EXPECT_EQ (tree.entries(), juce::StringArray { "Club" });
+
+    // One made by hand, its variant.json naming it otherwise than its folder: the name stays.
+    club->getChildFile ("variant.json").replaceWithText ("{\"name\": \"Club 6.1\"}");
+    ASSERT_TRUE (a3::replaceZoneVariant (*club, tree.root, "main", shippedDecoderText(), shippedParameters(), error)) << error;
+    EXPECT_EQ (a3::zoneVariantName (*club, {}), "Club 6.1");
 }
 
 TEST (ZoneVariantWrite, AFailedReplaceKeepsTheOldOne)

@@ -101,7 +101,8 @@ juce::String zoneVariantNameRefusal (const juce::File& root, const juce::String&
 // or the name's. nullopt and the reason in `error`.
 std::optional<juce::File> saveZoneVariant (const juce::File& root, const juce::String& name, const juce::String& zone,
                                            const juce::String& decoderJson, const juce::var& parameters, juce::String& error);
-// The same over one's own `existing` variant, keeping its name: the new one is staged and read back
+// The same over one's own `existing` variant, keeping its folder and the name its variant.json gives
+// it (the folder's when it gives none): the new one is staged and read back
 // first; only then the old one steps aside and the new one takes its place (the old one is back if that
 // rename fails). A refusal leaves the old one as it was.
 std::optional<juce::File> replaceZoneVariant (const juce::File& existing, const juce::File& root, const juce::String& zone,
