@@ -116,6 +116,14 @@ std::vector<ZoneChannel> zoneChannels (const Layout& layout)
     return channels;
 }
 
+std::vector<std::string> zonePortNames (const std::string& zone, const Layout& layout)
+{
+    std::vector<std::string> names;
+    for (const auto& channel : zoneChannels (layout))
+        names.push_back (zone + "_" + channel.portSuffix);
+    return names;
+}
+
 std::vector<ZoneChannel> pairChannels() { return { { "L", "L" }, { "R", "R" } }; }
 
 std::optional<Layout> parseLayout (const juce::String& decoderJson, const juce::var& parameters, juce::String& error)

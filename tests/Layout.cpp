@@ -158,3 +158,18 @@ TEST (Layout, BadJsonIsRefused)
     EXPECT_FALSE (parseMain ("{ not json", shippedMainParameters(), error).has_value());
     EXPECT_TRUE (error.contains ("JSON")) << error;
 }
+
+// The engine's port names of a zone: "<zone>_sub", then "<zone>_top_1".. in zoneChannels' order, as the
+// Core registers them, so another program's speaker ports read like the Core's.
+TEST (Layout, AZonesPortNamesAreTheEnginesOwn)
+{
+    a3::Layout withSub;
+    withSub.subChannel = 1;
+    withSub.topChannels = { 2, 3, 4, 5 };
+    EXPECT_EQ (a3::zonePortNames ("main", withSub),
+               (std::vector<std::string> { "main_sub", "main_top_1", "main_top_2", "main_top_3", "main_top_4" }));
+
+    a3::Layout topsOnly;
+    topsOnly.topChannels = { 3, 1 };
+    EXPECT_EQ (a3::zonePortNames ("booth", topsOnly), (std::vector<std::string> { "booth_top_1", "booth_top_2" }));
+}

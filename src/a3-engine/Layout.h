@@ -31,6 +31,10 @@ struct ZoneChannel
 // the engine's ports and the AES67 streams both take.
 std::vector<ZoneChannel> zoneChannels (const Layout&);
 
+// The engine's port names of a zone, in zoneChannels' order: "<zone>_sub", "<zone>_top_1", ... A program
+// with speaker ports of its own (A3 Tunes) names them so, and they read like the Core's.
+std::vector<std::string> zonePortNames (const std::string& zone, const Layout&);
+
 // A stereo bus's two outputs in the engine's order (rec, phones): "L" then "R", as the port's suffix and as the
 // name a stream announces. The one walk the engine's ports and the AES67 pair streams both take.
 std::vector<ZoneChannel> pairChannels();
