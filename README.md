@@ -20,7 +20,7 @@ This repository ships no package of its own; its code is compiled into `a3-core-
 | `a3-engine-core` | `Laws`, `PurestGain` (Airwindows rebuild) | nothing (plain C++) |
 | `a3-delay` | `DelayParameters`: the delay page's values as DualDelay's | nothing (plain C++) |
 | `a3-links` | `LinkMap`, `LinkPlan`, `JackLinker` | the JUCE target (juce_core), libjack |
-| `a3-iem` | `IemNode`, `Layout`, `AllRadDesign`, `ZoneNoise` over six IEM plug-ins | the JUCE target |
+| `a3-iem` | `IemNode`, `Layout`, `AllRadDesign`, `ZoneNoise`, `ZoneFiles` (`loadZone`: a Core speaker variant's zone), `ZoneDecoder` (that zone's SimpleDecoder and routing, as the Core runs it) over six IEM plug-ins | the JUCE target |
 | `a3-spatial-law` | `SpatialLaw`, `Buses.h`, `PadState.h`: the deck's spatial laws and buses | `a3-engine-core` (plain C++) |
 | `a3-spatial` | `DeckSpatial`, `SteadyBed`, `DecoderGate.h`: one deck's spatial engine | `a3-spatial-law`, `a3-iem` |
 | `a3-spatial-view` | `StemViewer`: the sphere view of one stem's stereo pair; `SphereView`: all stems in one sphere (top, side, tilt) with the REC blob, on plain degrees (`StemDirection.h`), coloured by an `EditorStyle.h` | `a3-spatial-law`, the JUCE target |
