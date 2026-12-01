@@ -4,6 +4,7 @@
 #include "Layout.h"
 #include <juce_core/juce_core.h>
 #include <optional>
+#include <vector>
 
 // A loudspeaker zone as a3-core stores it, read the one way the Core and A³ Tunes both read it.
 // Moved from a3-core's SpatialConfig (2026-12-01), which still reads the rest of a variant directory.
@@ -52,4 +53,16 @@ std::optional<ZoneDesign> readZoneDesign (ConfigDirectoryReader&, const juce::St
 // The same for one directory (a Core variant: /usr/share/a3-engine/spatial or
 // ~/.config/a3/engine/spatial/<variant>/), zone "main" or "booth".
 std::optional<ZoneDesign> loadZone (const juce::File& directory, const juce::String& zone, juce::String& error);
+
+// The speaker variants as a3-core's ZONES page walks them (a3-core's spatialChoices and
+// variantDisplayName, written here for A³ Tunes, 2026-12-01). A variant is a directory with a
+// main.decoder.json.
+bool holdsZoneVariant (const juce::File& directory);
+// userRoot (~/.config/a3/engine/spatial) and then installed (/usr/share/a3-engine/spatial), each if
+// it holds a variant; then userRoot's own sub-folders that do, by name, none starting with a dot.
+// An empty File is no place.
+std::vector<juce::File> zoneVariants (const juce::File& userRoot, const juce::File& installed);
+// What the Core calls a variant: variant.json's "name", except a folder directly in userRoot (a
+// variant the user saved), which goes by its folder name; no readable name: the folder name.
+juce::String zoneVariantName (const juce::File& directory, const juce::File& userRoot);
 }

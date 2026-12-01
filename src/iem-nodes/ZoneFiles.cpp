@@ -78,4 +78,34 @@ std::optional<ZoneDesign> loadZone (const juce::File& directory, const juce::Str
     ConfigDirectoryReader reader (directory, error);
     return readZoneDesign (reader, zone);
 }
+
+bool holdsZoneVariant (const juce::File& directory)
+{
+    return directory != juce::File() && directory.getChildFile ("main.decoder.json").existsAsFile();
+}
+
+std::vector<juce::File> zoneVariants (const juce::File& userRoot, const juce::File& installed)
+{
+    std::vector<juce::File> variants;
+    for (const auto& directory : { userRoot, installed })
+        if (holdsZoneVariant (directory))
+            variants.push_back (directory);
+    if (userRoot == juce::File() || ! userRoot.isDirectory())
+        return variants;
+    auto saved = userRoot.findChildFiles (juce::File::findDirectories, false);
+    saved.sort();
+    for (const auto& directory : saved)
+        if (holdsZoneVariant (directory) && ! directory.getFileName().startsWithChar ('.'))
+            variants.push_back (directory);
+    return variants;
+}
+
+juce::String zoneVariantName (const juce::File& directory, const juce::File& userRoot)
+{
+    if (directory.getParentDirectory() != userRoot)
+        if (const auto named = juce::JSON::parse (directory.getChildFile ("variant.json").loadFileAsString())["name"].toString();
+            named.isNotEmpty())
+            return named;
+    return directory.getFileName();
+}
 }

@@ -128,3 +128,78 @@ TEST (ConfigDirectoryReader, WithOrderSetsOneIdOnACopy)
     EXPECT_EQ ((int) ordered.getProperty ("weights", {}), 2);
     EXPECT_EQ ((int) parameters.getProperty ("inputOrderSetting", {}), 0);   // the original is left alone
 }
+
+namespace
+{
+// An empty folder tree for the variant walk; each variant is a folder with a main.decoder.json
+// (the walk looks no further), some with a variant.json.
+struct VariantTree
+{
+    VariantTree() { root = juce::File::createTempFile ("a3-variants"); root.createDirectory(); }
+    ~VariantTree() { root.deleteRecursively(); }
+
+    juce::File variant (const juce::String& path, const juce::String& name = {}) const
+    {
+        const auto directory = root.getChildFile (path);
+        directory.createDirectory();
+        directory.getChildFile ("main.decoder.json").replaceWithText ("{}");
+        if (name.isNotEmpty())
+            directory.getChildFile ("variant.json").replaceWithText ("{\"name\": \"" + name + "\"}");
+        return directory;
+    }
+
+    juce::File root;
+};
+}
+
+TEST (ZoneVariants, OnlyAMainDecoderMakesAVariant)
+{
+    VariantTree tree;
+    EXPECT_TRUE (a3::holdsZoneVariant (tree.variant ("a")));
+    const auto boothOnly = tree.root.getChildFile ("b");
+    boothOnly.createDirectory();
+    boothOnly.getChildFile ("booth.decoder.json").replaceWithText ("{}");
+    EXPECT_FALSE (a3::holdsZoneVariant (boothOnly));
+    EXPECT_FALSE (a3::holdsZoneVariant (tree.root.getChildFile ("missing")));
+    EXPECT_TRUE (a3::holdsZoneVariant (a3test::shippedSpatialDirectory));
+}
+
+// a3-core's ZONES page order: the user's root, then the package's, each if it holds one; then the
+// user's own variants by folder name, hidden folders and folders without a main decoder left out.
+TEST (ZoneVariants, TheWalkIsTheCoresOrder)
+{
+    VariantTree tree;
+    const auto user = tree.root.getChildFile ("user");
+    const auto installed = tree.variant ("usr/share/a3-engine/spatial", "Default 4.1");
+    const auto zebra = tree.variant ("user/zebra");
+    const auto alpha = tree.variant ("user/alpha");
+    tree.variant ("user/.hidden");
+    user.getChildFile ("empty").createDirectory();
+
+    EXPECT_EQ (a3::zoneVariants (user, installed), (std::vector<juce::File> { installed, alpha, zebra }));
+
+    tree.variant ("user");
+    EXPECT_EQ (a3::zoneVariants (user, installed), (std::vector<juce::File> { user, installed, alpha, zebra }));
+}
+
+TEST (ZoneVariants, NeitherFolderThereIsNoVariant)
+{
+    VariantTree tree;
+    EXPECT_TRUE (a3::zoneVariants (tree.root.getChildFile ("user"), tree.root.getChildFile ("usr")).empty());
+    EXPECT_TRUE (a3::zoneVariants ({}, {}).empty()) << "no place given, nothing looked at";
+    EXPECT_FALSE (a3::holdsZoneVariant ({}));
+}
+
+// A package variant goes by its variant.json "name"; the user's own folders by their folder name
+// (the name the user gave it when saving); no name, or no readable one: the folder name.
+TEST (ZoneVariants, NamesAsTheCoreShowsThem)
+{
+    VariantTree tree;
+    const auto user = tree.root.getChildFile ("user");
+    EXPECT_EQ (a3::zoneVariantName (tree.variant ("usr/spatial", "Default 4.1"), user), "Default 4.1");
+    EXPECT_EQ (a3::zoneVariantName (tree.variant ("user/my-room", "Saved as"), user), "my-room");
+    EXPECT_EQ (a3::zoneVariantName (tree.variant ("usr/plain"), user), "plain");
+    const auto broken = tree.variant ("usr/broken");
+    broken.getChildFile ("variant.json").replaceWithText ("{ not json");
+    EXPECT_EQ (a3::zoneVariantName (broken, user), "broken");
+}
