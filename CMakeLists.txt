@@ -48,11 +48,20 @@ else()
     set(a3_library_juce a3-library-juce)
 endif()
 
-# The airwindows-derived gain laws: plain C++, no JUCE.
-add_library(a3-engine-core STATIC src/a3-engine/Laws.cpp src/a3-engine/PurestGain.cpp)
+# The airwindows-derived gain laws and the strip's plain units (SmoothEQ3, Isolator3, the meters,
+# with the header-only Biquad and SilenceFade): plain C++, no JUCE.
+add_library(a3-engine-core STATIC src/a3-engine/Laws.cpp src/a3-engine/PurestGain.cpp
+    src/a3-engine/SmoothEQ3.cpp src/a3-engine/Isolator3.cpp src/a3-engine/Meters.cpp)
 # Both roots: "a3-engine/Laws.h" and, for the consumer's engine code beside it, "Laws.h".
 target_include_directories(a3-engine-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/src/a3-engine)
 target_compile_options(a3-engine-core PRIVATE -Wall -Wextra -Werror=switch)
+
+# The mixer channel DSP, moved from a3-core (2026-12-07) so the Core and A3 Tunes share one: the DJ
+# filter (juce_dsp's SVF and ladder), the analog ChannelStrip (TRIM, EQ, Isolator3 band, VOLUME) and the
+# 16-channel DeckStrip. Built against the program's JUCE, so the filter rounds as the program does.
+add_library(a3-strip STATIC src/a3-engine/DjFilter.cpp src/a3-engine/ChannelStrip.cpp src/a3-engine/DeckStrip.cpp)
+target_link_libraries(a3-strip PUBLIC a3-engine-core ${a3_library_juce})
+target_compile_options(a3-strip PRIVATE -Wall -Wextra -Werror=switch)
 
 # The delay page's values as DualDelay's parameters: plain C++, no JUCE and no engine headers, so
 # Core (the beat it announces), the engine and the patched DualDelay share one rule.

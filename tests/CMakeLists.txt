@@ -2,9 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 find_package(GTest REQUIRED)
 
-# The upstream Airwindows PurestGain, unchanged, as the reference the rebuild is held against.
-add_library(a3-library-reference STATIC reference/PurestGainReference.cpp
-    reference/airwindows/PurestGain/PurestGain.cpp reference/airwindows/PurestGain/PurestGainProc.cpp)
+# The upstream Airwindows plugins (PurestGain, SmoothEQ3, Isolator3), unchanged, as the references
+# the rebuilds are held against.
+file(GLOB REFERENCE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reference/airwindows/*/*.cpp)
+# Every plugin defines the VST entry point of the same name; rename it per plugin (in the compile,
+# not in the unchanged sources) so they can share a binary.
+foreach(src IN LISTS REFERENCE_SOURCES)
+    get_filename_component(plugin "${src}" NAME_WE)
+    set_source_files_properties("${src}" PROPERTIES
+        COMPILE_DEFINITIONS "createEffectInstance=createEffectInstance_${plugin}")
+endforeach()
+add_library(a3-library-reference STATIC reference/PurestGainReference.cpp reference/SmoothEQ3Reference.cpp
+    reference/Isolator3Reference.cpp ${REFERENCE_SOURCES})
 target_include_directories(a3-library-reference PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/reference
     ${CMAKE_CURRENT_SOURCE_DIR}/reference/airwindows
@@ -13,9 +22,10 @@ target_compile_options(a3-library-reference PRIVATE -w)   # upstream code, uncha
 
 add_executable(a3-library-tests Laws.cpp PurestGain.cpp DelayParameters.cpp LinkMap.cpp LinkPlan.cpp
     JuceEnvironment.cpp IemCompileTrial.cpp IemNode.cpp Layout.cpp AllRadDesign.cpp ZoneNoise.cpp DualDelay.cpp
-    SpatialLaw.cpp Buses.cpp ZoneFiles.cpp ZoneDecoder.cpp JackFormat.cpp JackOutput.cpp)
+    SpatialLaw.cpp Buses.cpp ZoneFiles.cpp ZoneDecoder.cpp JackFormat.cpp JackOutput.cpp
+    SmoothEQ3.cpp Isolator3.cpp Meters.cpp DjFilter.cpp ChannelStrip.cpp DeckStrip.cpp)
 target_include_directories(a3-library-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(a3-library-tests PRIVATE a3-engine-core a3-delay a3-links a3-jack-output a3-iem a3-spatial-law a3-library-reference
+target_link_libraries(a3-library-tests PRIVATE a3-engine-core a3-strip a3-delay a3-links a3-jack-output a3-iem a3-spatial-law a3-library-reference
     GTest::gtest GTest::gtest_main)
 target_compile_definitions(a3-library-tests PRIVATE
     A3_CURVES_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/data/curves-golden.json"

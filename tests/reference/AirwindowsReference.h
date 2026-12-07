@@ -15,4 +15,6 @@ public:
 };
 
 std::unique_ptr<Reference> makePurestGain (float sampleRate);
+std::unique_ptr<Reference> makeSmoothEQ3 (float sampleRate);
+std::unique_ptr<Reference> makeIsolator3 (float sampleRate);
 }
