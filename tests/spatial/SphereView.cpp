@@ -393,6 +393,97 @@ TEST(SphereView, DirectionsAreDegreesAndWidthDrawsASpan)
     EXPECT_EQ(pixelsChanged(narrow, wide, behind), 0) << "nothing behind";
 }
 
+namespace
+{
+// A box around where IEM puts a stem's L (side +1) or R (side -1) in the view's current projection.
+juce::Rectangle<int> aroundSide(const SphereView& view, const StemDirection& stem, double side, float box = 24.0f)
+{
+    const auto channel = StemViewer::channelOf({stem.azimuth, stem.elevation, stem.width}, side);
+    return juce::Rectangle<float>(box, box).withCentre(view.pointOf(channel.azimuth, channel.elevation)).toNearestInt();
+}
+
+// Stem `s` wide, every other stem as it was: what changes is s's pair alone.
+std::vector<StemDirection> widened(std::vector<StemDirection> stems, int s, float width)
+{
+    stems[(size_t)s].width = width;
+    return stems;
+}
+
+// Apart in every view, the far side included, and away from each other's L and R at 90 wide.
+const std::vector<StemDirection> spread{direction(30.0f, 10.0f), direction(130.0f, 50.0f), direction(-60.0f, 20.0f),
+                                        direction(-150.0f, 40.0f)};
+} // namespace
+
+// The editor's viewers (A³ Tunes, 2026-12-18): "for all blobs the width must always be visible" —
+// with nothing selected every stem shows its L and R, in the top, the side and the tilt view alike.
+TEST(SphereView, AskedForAllWidthsEveryStemShowsItsPairInEveryView)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setAllWidthsShown(true);
+    for (const auto shown : {SphereView::View::top, SphereView::View::side, SphereView::View::tilt})
+    {
+        view.setView(shown);
+        for (int s = 0; s < 4; ++s)
+        {
+            view.setDirections(widened(spread, s, 0.0f));
+            const auto narrow = paint(view);
+            view.setDirections(widened(spread, s, 90.0f));
+            const auto wide = paint(view);
+            for (const auto side : {1.0, -1.0})
+                EXPECT_GT(pixelsChanged(narrow, wide, aroundSide(view, widened(spread, s, 90.0f)[(size_t)s], side)), 20)
+                    << "view " << (int)shown << ", stem " << s << ", side " << side;
+        }
+    }
+}
+
+// Asked for all widths, a selected stem still stands out: its pair is drawn exactly as without the
+// request, the others' pairs only in their pale colour.
+TEST(SphereView, AskedForAllWidthsTheSelectedStemsPairIsUnchangedAndTheOthersPale)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setDirections(widened(spread, 1, 90.0f));
+    view.setSelectedStem(1);
+    const auto alone = paint(view);
+    view.setAllWidthsShown(true);
+    const auto all = paint(view);
+    const auto& selected = widened(spread, 1, 90.0f)[1];
+    for (const auto side : {1.0, -1.0})
+        EXPECT_EQ(pixelsChanged(alone, all, aroundSide(view, selected, side, 16.0f)), 0) << "the selected's side " << side;
+
+    // A pale stem's pair is there, and never in its full colour.
+    const auto& pale = spread[2];
+    for (const auto side : {1.0, -1.0})
+    {
+        const auto box = aroundSide(view, pale, side);
+        EXPECT_GT(pixelsChanged(alone, all, box), 10) << "the pale stem's side " << side;
+        EXPECT_EQ(pixelsNear(all, box, style.stem(2)), 0) << "the pale stem's side " << side << " is pale";
+    }
+}
+
+// Not asked (StemDeck's sheet): as before, only the selected stem's pair, and only from above.
+TEST(SphereView, NotAskedOnlyTheSelectedStemShowsItsPairAndOnlyFromAbove)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto style = loudStyle();
+    SphereView view(style);
+    view.setSelectedStem(1);
+    for (const auto shown : {SphereView::View::side, SphereView::View::tilt})
+    {
+        view.setView(shown);
+        view.setDirections(widened(spread, 1, 0.0f));
+        const auto narrow = paint(view);
+        view.setDirections(widened(spread, 1, 90.0f));
+        const auto wide = paint(view);
+        for (const auto side : {1.0, -1.0})
+            EXPECT_EQ(pixelsChanged(narrow, wide, aroundSide(view, widened(spread, 1, 90.0f)[1], side)), 0)
+                << "view " << (int)shown << ", side " << side;
+    }
+}
+
 // The recorder's snap grid (plan 11, Task 6.4): where a recorded point can land along the selected
 // stem's path, one mark per grid step; the host computes the directions. While snap is off the host
 // gives none and the sphere draws nothing for it.

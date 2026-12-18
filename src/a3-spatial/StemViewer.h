@@ -22,6 +22,10 @@ public:
 	enum ColourIds { stemColourId = 0x5d3e0010 };
 
 	struct Dots { juce::Point<float> centre, left, right; };
+	struct Channel { float azimuth, elevation; };
+
+	// Where IEM StereoEncoder puts a pose's L (side +1) or R (side -1), in degrees.
+	static Channel channelOf (const spatial::Pose&, double side);
 
 	StemViewer();
 

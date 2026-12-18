@@ -40,13 +40,15 @@ Direction directionOf (const Vector& v)
 	return { (float) degrees (std::atan2 (v.y, v.x)), (float) degrees (std::asin (juce::jlimit (-1.0, 1.0, v.z))) };
 }
 
+}
+
 // IEM StereoEncoder: L and R at +-width/2 around the direction in the pair's
 // own plane, turned with it (quatL = direction * rotation about z by width/2).
-Direction channelOf (const spatial::Pose& pose, double side)
+StemViewer::Channel StemViewer::channelOf (const spatial::Pose& pose, double side)
 {
 	const double half = radians (pose.width) / 2.0 * side;
-	return directionOf (rotate ({ std::cos (half), std::sin (half), 0.0 }, radians (pose.azimuth), radians (pose.elevation)));
-}
+	const auto d = directionOf (rotate ({ std::cos (half), std::sin (half), 0.0 }, radians (pose.azimuth), radians (pose.elevation)));
+	return { d.azimuth, d.elevation };
 }
 
 StemViewer::StemViewer()

@@ -100,6 +100,12 @@ void SphereView::setSelectedStem(int stem)
     repaint();
 }
 
+void SphereView::setAllWidthsShown(bool shown)
+{
+    allWidths = shown;
+    repaint();
+}
+
 void SphereView::setTrail(std::vector<Direction> newTrail)
 {
     trail = std::move(newTrail);
@@ -383,6 +389,27 @@ void SphereView::paintTrail(juce::Graphics& g, const std::vector<Direction>& pat
     g.fillPath(dashed);
 }
 
+bool SphereView::pairShown(int stem) const
+{
+    if (allWidths)
+        return true;
+    return stem == selectedStem && shownView == View::top;
+}
+
+// The pair as StemDeck shows it: L and R where IEM's StereoEncoder puts them, in this view's projection.
+void SphereView::paintPair(juce::Graphics& g, const StemDirection& pose, juce::Point<float> centre, juce::Colour colour,
+                           float dot, float stroke) const
+{
+    g.setColour(colour);
+    for (const auto side : {1.0, -1.0})
+    {
+        const auto channel = StemViewer::channelOf({pose.azimuth, pose.elevation, pose.width}, side);
+        const auto at = pointOf(channel.azimuth, channel.elevation);
+        g.drawLine({centre, at}, stroke);
+        g.drawEllipse(juce::Rectangle<float>(1.4f * dot, 1.4f * dot).withCentre(at), stroke);
+    }
+}
+
 void SphereView::paintStem(juce::Graphics& g, int stem) const
 {
     const auto& pose = directions[(size_t)stem];
@@ -395,17 +422,8 @@ void SphereView::paintStem(juce::Graphics& g, int stem) const
     const auto dot = r * dotShare * markScale() * (projected.depth < 0.0f ? farDotShare : 1.0f);
     const auto stroke = std::max(1.0f, dot * 0.25f);
 
-    if (stem == selectedStem && shownView == View::top)
-    {
-        // The pair as StemDeck shows it: L and R where IEM's StereoEncoder puts them.
-        const auto offset = sphereArea().getTopLeft();
-        const auto dots = topView.dotsFor({pose.azimuth, pose.elevation, pose.width});
-        g.setColour(colour.withAlpha(pairAlpha));
-        g.drawLine({dots.left + offset, dots.centre + offset}, stroke);
-        g.drawLine({dots.centre + offset, dots.right + offset}, stroke);
-        for (const auto side : {dots.left, dots.right})
-            g.drawEllipse(juce::Rectangle<float>(1.4f * dot, 1.4f * dot).withCentre(side + offset), stroke);
-    }
+    if (pairShown(stem))
+        paintPair(g, pose, projected.point, colour.withMultipliedAlpha(pairAlpha), dot, stroke);
 
     g.setColour(colour);
     g.fillEllipse(juce::Rectangle<float>(2.0f * dot, 2.0f * dot).withCentre(projected.point));

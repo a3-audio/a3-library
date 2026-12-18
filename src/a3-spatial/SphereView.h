@@ -52,9 +52,15 @@ public:
     // Stem i (colour style.stem(i)) at directions[i]; repaints only on a change.
     void setDirections(std::vector<StemDirection>);
     // The stem shown in full (its pose, its L and R, its path); the others are drawn pale, with
-    // neither width nor path, so where they sit stays comparable. -1: none, every stem in full.
+    // neither width (unless all widths are shown) nor path, so where they sit stays comparable. -1:
+    // none, every stem in full.
     void setSelectedStem(int stem);
     int selectedStemShown() const { return selectedStem; }
+    // Every stem's L and R in every view, the selected stem's as before and the pale ones' pale (the
+    // editor's viewers: the width of every stem always visible). Off: only the selected stem's pair,
+    // only from above (StemDeck's sheet).
+    void setAllWidthsShown(bool);
+    bool allWidthsShown() const { return allWidths; }
     // A path drawn as it is, whichever stem is selected (the selected event's).
     void setTrail(std::vector<Direction>);
     // One path per stem (trails[i] is stem i's); only the selected stem's is drawn.
@@ -106,6 +112,9 @@ private:
     void paintTrail(juce::Graphics&, const std::vector<Direction>&) const;
     void paintSnapMarks(juce::Graphics&) const;
     void paintStem(juce::Graphics&, int stem) const;
+    bool pairShown(int stem) const;
+    void paintPair(juce::Graphics&, const StemDirection&, juce::Point<float> centre, juce::Colour, float dot,
+                   float stroke) const;
     void paintBlob(juce::Graphics&) const;
     bool nearSideOfSelected() const;
     void showTabs();
@@ -118,6 +127,7 @@ private:
     std::vector<std::vector<Direction>> stemTrails;
     std::vector<Direction> snapMarks;
     bool tabsShown = true;
+    bool allWidths = false;
     int selectedStem = -1;
     View shownView = View::top;
     bool armed = false;
