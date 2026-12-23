@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "SphereView.h"
 
+#include "DomePaint.h"
+#include "DomeProjection.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -45,6 +48,17 @@ Vector vectorOf(double azimuth, double elevation)
     return {std::cos(e) * std::cos(a), std::cos(e) * std::sin(a), std::sin(e)};
 }
 
+bool sameTails(const std::vector<std::vector<SphereView::TailPoint>>& a, const std::vector<std::vector<SphereView::TailPoint>>& b)
+{
+    const auto samePoint = [](const SphereView::TailPoint& p, const SphereView::TailPoint& q) {
+        return juce::exactlyEqual(p.azimuth, q.azimuth) && juce::exactlyEqual(p.elevation, q.elevation)
+               && juce::exactlyEqual(p.age, q.age);
+    };
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [&samePoint](const auto& p, const auto& q) {
+        return std::equal(p.begin(), p.end(), q.begin(), q.end(), samePoint);
+    });
+}
+
 bool sameDirections(const std::vector<StemDirection>& a, const std::vector<StemDirection>& b)
 {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const StemDirection& p, const StemDirection& q) {
@@ -75,6 +89,8 @@ void SphereView::styleChanged()
         tab.setColour(juce::TextButton::buttonOnColourId, style.selected);
         tab.setColour(juce::TextButton::textColourOnId, style.background);
     }
+    domeGround = {};
+    fitTopView();
     repaint();
 }
 
@@ -118,9 +134,31 @@ void SphereView::setTrails(std::vector<std::vector<Direction>> newTrails)
     repaint();
 }
 
+void SphereView::setTails(std::vector<std::vector<TailPoint>> newTails)
+{
+    if (sameTails(tails, newTails))
+        return;
+    tails = std::move(newTails);
+    repaint();
+}
+
+void SphereView::setMuted(std::vector<bool> newMuted)
+{
+    if (muted == newMuted)
+        return;
+    muted = std::move(newMuted);
+    repaint();
+}
+
+bool SphereView::domeShown() const
+{
+    return style.sphereLook == SphereLook::dome && shownView == View::top;
+}
+
 void SphereView::setView(View newView)
 {
     shownView = newView;
+    fitTopView();
     showTabs();
     repaint();
 }
@@ -168,8 +206,9 @@ juce::Rectangle<float> SphereView::sphereArea() const
     if (tabsShown)
         area.removeFromTop((float)getHeight() * tabShare);
     auto side = std::min(area.getWidth(), area.getHeight());
-    // Without the tabs nothing keeps the rim off the edge: room for the selected ring at the rim.
-    if (!tabsShown)
+    // Without the tabs nothing keeps the rim off the edge: room for the selected ring at the rim. The dome's
+    // horizon lies inside its bezel, which may touch the edge.
+    if (!tabsShown && !domeShown())
         side /= 1.0f + 2.0f * rimShare * markScale();
     return area.withSizeKeepingCentre(side, side);
 }
@@ -177,6 +216,8 @@ juce::Rectangle<float> SphereView::sphereArea() const
 // The disc radius of StemDeck's view, so all three views share its rim.
 float SphereView::radius() const
 {
+    if (domeShown())
+        return sphereArea().getWidth() / 2.0f * dome::horizonShare;
     const auto local = topView.getLocalBounds().toFloat();
     return topView.pointOf(0.0f, 0.0f).getDistanceFrom(local.getCentre());
 }
@@ -184,6 +225,8 @@ float SphereView::radius() const
 SphereView::Projected SphereView::project(double azimuth, double elevation) const
 {
     const auto area = sphereArea();
+    if (domeShown())
+        return {area.getCentre() + dome::at(azimuth, elevation) * radius(), 1.0f};
     if (shownView == View::top)
         return {topView.pointOf((float)azimuth, (float)elevation) + area.getTopLeft(), 1.0f};
 
@@ -300,6 +343,37 @@ void SphereView::paintBlob(juce::Graphics& g) const
 
 void SphereView::paint(juce::Graphics& g)
 {
+    if (domeShown())
+        paintDome(g);
+    else
+        paintFlat(g);
+    paintBlob(g);
+}
+
+void SphereView::paintDome(juce::Graphics& g)
+{
+    const auto area = sphereArea();
+    const auto density = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto pixels = juce::roundToInt(area.getWidth() * density);
+    if (pixels <= 0)
+        return;
+    if (domeGround.getWidth() != pixels)
+    {
+        domeGround = juce::Image(juce::Image::ARGB, pixels, pixels, true);
+        juce::Graphics ground(domeGround);
+        dome::paintGround(ground, domeGround.getBounds().toFloat(), style);
+    }
+    g.setOpacity(1.0f);
+    g.drawImage(domeGround, area);
+    paintTrail(g, trail);
+    if (selectedStem >= 0 && selectedStem < (int)stemTrails.size())
+        paintTrail(g, stemTrails[(size_t)selectedStem]);
+    paintSnapMarks(g);
+    dome::paintStems(g, area, style, {directions, tails, muted, selectedStem});
+}
+
+void SphereView::paintFlat(juce::Graphics& g)
+{
     g.fillAll(style.panel);
     const auto area = sphereArea();
     const auto r = radius();
@@ -324,7 +398,6 @@ void SphereView::paint(juce::Graphics& g)
     });
     for (auto stem : order)
         paintStem(g, stem);
-    paintBlob(g);
 }
 
 void SphereView::paintGrid(juce::Graphics& g) const
@@ -442,6 +515,11 @@ void SphereView::resized()
     const auto each = row.getWidth() / 3;
     for (auto& tab : tabs)
         tab.setBounds(row.removeFromLeft(each).reduced(2, 0));
+    fitTopView();
+}
+
+void SphereView::fitTopView()
+{
     const auto area = sphereArea();
     topView.setBounds(0, 0, juce::roundToInt(area.getWidth()), juce::roundToInt(area.getHeight()));
 }

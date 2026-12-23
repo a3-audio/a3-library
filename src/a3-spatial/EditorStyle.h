@@ -6,6 +6,11 @@
 
 #include <array>
 
+// How SphereView draws the sphere seen from above. `flat`: a disc with rings, StemDeck's sheet and A³ Tunes'
+// EDIT page. `dome`: a well in a raised bezel, for a sphere that is watched and not edited (A³ Tunes' LIVE
+// page, decided 2026-12-23): a higher stem is larger, one below the horizon hollow, and each has a tail.
+enum class SphereLook { flat, dome };
+
 // The look of the event editor's widgets (the sphere view, a3-analysis' event panel): their owner
 // fills it from its own palette (A³ Tunes from palette::, StemDeck from its skin) and hands it to
 // the widgets by reference; they read it in paint and resized. After changing it at run time, call
@@ -22,6 +27,8 @@ struct EditorStyle
 	juce::Colour rec { 0xffe0566b };
 	juce::Colour recIdle { 0xff3a1c26 };
 	juce::Colour recIdleText { 0xffffd0d6 };
+	// The dome's ground at its edge and a hollow dot's inside; the flat look has no well.
+	juce::Colour well { 0xff08090a };
 	// One per stem, repeated for files with more stems.
 	std::array<juce::Colour, 4> stems { juce::Colour (0xffe8a33d), juce::Colour (0xff4fb3bf),
 										juce::Colour (0xffd06a86), juce::Colour (0xff8f9bd6) };
@@ -32,6 +39,7 @@ struct EditorStyle
 	// its own geometry: 1 is the editor on a desktop screen, more for a touch screen seen from
 	// further away. Never a size in pixels.
 	float scale = 1.0f;
+	SphereLook sphereLook = SphereLook::flat;
 
 	juce::Colour stem (int slot) const
 	{

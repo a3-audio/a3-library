@@ -112,7 +112,7 @@ target_link_libraries(a3-spatial PUBLIC a3-spatial-law a3-iem)
 target_compile_options(a3-spatial PRIVATE -Wall -Wextra -Werror=switch -ffp-contract=off)
 
 add_library(a3-spatial-view STATIC src/a3-spatial/StemViewer.cpp src/a3-spatial/SphereView.cpp
-    src/a3-spatial/StemKeys.cpp)
+    src/a3-spatial/DomeProjection.cpp src/a3-spatial/DomePaint.cpp src/a3-spatial/StemKeys.cpp)
 target_link_libraries(a3-spatial-view PUBLIC a3-spatial-law ${a3_library_juce})
 target_compile_options(a3-spatial-view PRIVATE -Wall -Wextra -Werror=switch -ffp-contract=off)
 

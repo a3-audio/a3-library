@@ -21,6 +21,8 @@
 // Without REC the sphere only shows. Plain numbers in degrees, no file format: a3-analysis'
 // directionsAt fills the directions from the events. Moved from A³ Tunes (2026-11-29).
 // Colours and the size of its marks come from the owner's EditorStyle, read in paint.
+// With the style's sphereLook the view from above is a dome instead of the flat disc (DomeProjection.h);
+// it leaves its corners unpainted, so the tile it stands in shows.
 class SphereView : public juce::Component
 {
 public:
@@ -34,6 +36,13 @@ public:
     struct Direction
     {
         double azimuth = 0.0, elevation = 0.0;
+    };
+
+    // One place a stem was at: age 0 now, 1 at the tail's end.
+    struct TailPoint
+    {
+        double azimuth = 0.0, elevation = 0.0;
+        float age = 0.0f;
     };
 
     enum class Blob
@@ -65,6 +74,14 @@ public:
     void setTrail(std::vector<Direction>);
     // One path per stem (trails[i] is stem i's); only the selected stem's is drawn.
     void setTrails(std::vector<std::vector<Direction>>);
+    // The dome only (the flat look ignores both): where each stem came from, oldest first (tails[i] is stem
+    // i's), and which stems are silent, drawn faint. How long a tail is, is the owner's to say.
+    void setTails(std::vector<std::vector<TailPoint>>);
+    void setMuted(std::vector<bool>);
+    const std::vector<std::vector<TailPoint>>& tailsShown() const { return tails; }
+    const std::vector<bool>& mutedShown() const { return muted; }
+    // Whether this view is drawn as the dome: the style asks for it and the view is the one from above.
+    bool domeShown() const;
     void setView(View);
     View view() const { return shownView; }
     // The view's own tabs above the sphere; a host that lays out its own view keys (StemDeck's sheet,
@@ -108,6 +125,10 @@ private:
 
     Projected project(double azimuth, double elevation) const;
     float radius() const;
+    // The hidden top view takes the sphere's size (it is the flat look's geometry).
+    void fitTopView();
+    void paintFlat(juce::Graphics&);
+    void paintDome(juce::Graphics&);
     void paintGrid(juce::Graphics&) const;
     void paintTrail(juce::Graphics&, const std::vector<Direction>&) const;
     void paintSnapMarks(juce::Graphics&) const;
@@ -126,6 +147,8 @@ private:
     std::vector<Direction> trail;
     std::vector<std::vector<Direction>> stemTrails;
     std::vector<Direction> snapMarks;
+    std::vector<std::vector<TailPoint>> tails;
+    std::vector<bool> muted;
     bool tabsShown = true;
     bool allWidths = false;
     int selectedStem = -1;
@@ -133,6 +156,8 @@ private:
     bool armed = false;
     std::optional<juce::Point<float>> blob; // while a REC press is held
     juce::TextButton tabs[3];
+    // The dome's ground in the display's own pixels, painted again only for another size or style.
+    juce::Image domeGround;
     // StemDeck's top view as geometry: sized to the sphere square, never shown.
     StemViewer topView;
 
