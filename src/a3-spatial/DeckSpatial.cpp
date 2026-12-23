@@ -13,7 +13,9 @@ using FVO = juce::FloatVectorOperations;
 
 constexpr int busChannels = spatial::bformatChannels;
 constexpr double rampSeconds = 0.01;
-constexpr float iemOrderThree = 4.0f;   // IEM's choice value for 3rd order (0 = auto)
+constexpr float iemOrder (int order) { return (float) (order + 1); }   // IEM's choice value (0 = auto)
+constexpr float iemOrderThree = iemOrder (spatial::order);
+constexpr int channelsOf (int order) { return (order + 1) * (order + 1); }
 
 // The per-chunk scratch rows.
 enum Row { movingRow, muteRow, cueRow, auxRow, steadyLeft, steadyRight, scratchRows };
@@ -89,6 +91,12 @@ void copyIfWanted (float* destination, const float* source, int count)
 		FVO::copy (destination, source, count);
 }
 
+void clearIfWanted (float* destination, int offset, int count)
+{
+	if (destination != nullptr)
+		FVO::clear (destination + offset, count);
+}
+
 // A view of the first count samples: JUCE's preallocated channel table, no allocation.
 void runNode (a3::IemNode& node, juce::AudioBuffer<float>& buffer, int count)
 {
@@ -144,6 +152,7 @@ GainSpan sendGain (juce::LinearSmoothedValue<float>& sendRamp, GainSpan muteSpan
 struct DeckSpatial::Stem
 {
 	std::unique_ptr<a3::IemNode> encoder;
+	std::atomic<float>* order = nullptr;   // the encoder's raw order setting
 	juce::AudioBuffer<float> io;   // 2 in, 16 out
 	Ramp moving, mute, cue, aux;
 	a3::StereoPose pose {};        // the pose last handed to the encoder
@@ -167,6 +176,8 @@ std::unique_ptr<DeckSpatial> DeckSpatial::create (juce::String& error)
 			error = "IEM refused a StereoEncoder";
 			return nullptr;
 		}
+		// Looked up here: the id is a juce::String, which the audio thread may not make.
+		stem->order = stem->encoder->rawParameter ("orderSetting");
 	}
 	deck->mainBed = SteadyBed::create (error);
 	deck->cueBed = deck->mainBed != nullptr ? SteadyBed::create (error) : nullptr;
@@ -187,6 +198,42 @@ int DeckSpatial::binauralDecodersCreated()
 DeckSpatial::Controls& DeckSpatial::controls()
 {
 	return state;
+}
+
+void DeckSpatial::setOrder (int order)
+{
+	orderAsked.store (juce::jlimit (1, spatial::order, order), std::memory_order_relaxed);
+}
+
+int DeckSpatial::order() const
+{
+	return orderAsked.load (std::memory_order_relaxed);
+}
+
+void DeckSpatial::setPhonesOrder (int order)
+{
+	const int legal = juce::jlimit (1, spatial::order, order);
+	if (legal == phonesOrderNow)
+		return;
+	auto* parameters = new juce::DynamicObject();
+	parameters->setProperty ("inputOrderSetting", iemOrder (legal));
+	const auto set = phonesDecoder->reconfigure (juce::var (parameters));
+	jassert (set.wasOk());
+	juce::ignoreUnused (set);
+	phonesOrderNow = legal;
+}
+
+// An order set since the last chunk: the encoders read it straight from their raw parameter, so nothing is
+// allocated or locked here.
+void DeckSpatial::followOrder()
+{
+	const int asked = orderAsked.load (std::memory_order_relaxed);
+	if (asked == encodedOrder)
+		return;
+	encodedOrder = asked;
+	activeChannels = channelsOf (asked);
+	for (auto& stem : stemNodes)
+		stem->order->store (iemOrder (asked), std::memory_order_relaxed);
 }
 
 a3::StereoPose DeckSpatial::poseOf (int stem) const
@@ -324,6 +371,7 @@ bool DeckSpatial::cueWanted() const
 
 void DeckSpatial::processChunk (const float* const* stemsPreMute, const Outputs& out, int offset, int count)
 {
+	followOrder();
 	readControls();
 	const bool standing = stands (stemsPreMute, offset, count);
 	const bool cueInUse = ! standing && cueWanted();
@@ -413,7 +461,7 @@ void DeckSpatial::encodeStem (Stem& stem, const float* left, const float* right,
 	timed (encoderClock.ticks, [&] { runNode (*stem.encoder, stem.io, count); });
 	stem.glideRemaining = juce::jmax (0, stem.glideRemaining - count);
 
-	for (int c = 0; c < busChannels; ++c)
+	for (int c = 0; c < activeChannels; ++c)
 	{
 		addScaled (mainSum.getWritePointer (c), stem.io.getReadPointer (c), mute, muteSpan, count);
 		if (c < cueChannels)
@@ -431,7 +479,9 @@ void DeckSpatial::encodeStem (Stem& stem, const float* left, const float* right,
 void DeckSpatial::renderMain (const Outputs& out, int offset, int count)
 {
 	timed (bedClock.ticks, [&] { mainBed->process (bedIn.getReadPointer (0), bedIn.getReadPointer (1), bedOut, count); });
-	for (int c = 0; c < busChannels; ++c)
+	for (int c = activeChannels; c < busChannels; ++c)
+		clearIfWanted (out.bformat[(size_t) c], offset, count);
+	for (int c = 0; c < activeChannels; ++c)
 	{
 		float* sum = mainSum.getWritePointer (c);
 		FVO::add (sum, bedOut.getReadPointer (c), count);
@@ -450,7 +500,9 @@ void DeckSpatial::renderAux (const Outputs& out, int offset, int count)
 		auxBed->process (auxBedIn.getReadPointer (0), auxBedIn.getReadPointer (1), auxBedOut, count);
 		auxBedSamples += count;
 	}
-	for (int c = 0; c < busChannels; ++c)
+	for (int c = activeChannels; c < busChannels; ++c)
+		clearIfWanted (out.aux[(size_t) c], offset, count);
+	for (int c = 0; c < activeChannels; ++c)
 	{
 		float* sum = auxSum.getWritePointer (c);
 		if (bedRuns)
@@ -467,7 +519,9 @@ void DeckSpatial::renderCue (const Outputs& out, int offset, int count, bool wan
 {
 	if (wanted)
 		timed (cueBedClock.ticks, [&] { cueBed->process (cueBedIn.getReadPointer (0), cueBedIn.getReadPointer (1), bedOut, count); });
-	for (int c = 0; c < cueChannels; ++c)
+	for (int c = activeChannels; c < cueChannels; ++c)
+		clearIfWanted (out.cue[(size_t) c], offset, count);
+	for (int c = 0; c < juce::jmin (cueChannels, activeChannels); ++c)
 	{
 		float* sum = cueSum.getWritePointer (c);
 		if (wanted)
@@ -530,7 +584,7 @@ void DeckSpatial::renderPhones (const Outputs& out, int offset, int count, bool 
 		phonesDecoderIo.clear (0, count);
 		if (wanted)
 		{
-			for (int c = 0; c < busChannels; ++c)
+			for (int c = 0; c < activeChannels; ++c)
 				addScaled (phonesDecoderIo.getWritePointer (c), mainSum.getReadPointer (c), mixWeight, mixSpan, count);
 			if (cueInUse)
 				for (int c = 0; c < cueChannels; ++c)

@@ -113,6 +113,15 @@ juce::Result IemNode::setParameters (const juce::var& idToValue)
     return juce::Result::ok();
 }
 
+juce::Result IemNode::reconfigure (const juce::var& idToValue)
+{
+    const juce::ScopedLock lock (parts.processor->getCallbackLock());
+    const auto result = setParameters (idToValue);
+    if (result.wasOk() && blockSize > 0)
+        warmUp();
+    return result;
+}
+
 int IemNode::ioChannels() const
 {
     return juce::jmax (parts.processor->getTotalNumInputChannels(), parts.processor->getTotalNumOutputChannels());

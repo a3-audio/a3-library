@@ -215,15 +215,15 @@ inline std::array<Signal, spatial::bformatChannels> encoderReference (const Sign
 	return scaled (all, frames, spatial::trim);
 }
 
-// A lone BinauralDecoder set as DeckSpatial's (order 3, SN3D, no headphone EQ)
+// A lone BinauralDecoder set as DeckSpatial's (order 3 unless given, SN3D, no headphone EQ)
 // on a 16-channel input, in 128-sample blocks; no trim (the input carries it).
-inline Stereo decoderReference (const Bformat& in)
+inline Stereo decoderReference (const Bformat& in, int order = 3)
 {
 	auto decoder = a3::IemNode::create (a3::IemKind::binauralDecoder, spatial::bformatChannels, 2);
 	if (decoder == nullptr)
 		throw std::runtime_error ("no BinauralDecoder");
 	auto* parameters = new juce::DynamicObject();
-	parameters->setProperty ("inputOrderSetting", 4.0f);
+	parameters->setProperty ("inputOrderSetting", (float) (order + 1));
 	parameters->setProperty ("useSN3D", 1.0f);
 	parameters->setProperty ("applyHeadphoneEq", 0.0f);
 	if (decoder->setParameters (juce::var (parameters)).failed())

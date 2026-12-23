@@ -32,6 +32,9 @@ public:
 
     juce::Result setParameter (const juce::String& id, float value);   // off the audio thread; unknown id → failure
     juce::Result setParameters (const juce::var& idToValue);          // a JSON object {id: value}
+    // setParameters while the node may be playing: under the callback lock, with the warm-up block that
+    // takes IEM's allocations, so the audio thread never makes them; its blocks meanwhile are silent.
+    juce::Result reconfigure (const juce::var& idToValue);
     void prepare (double sampleRate, int blockSize);  // allocates; then one silent warm-up block
     int preparedBlockSize() const;
     void process (juce::AudioBuffer<float>& io);      // io has max(in, out) channels, numSamples <= preparedBlockSize()

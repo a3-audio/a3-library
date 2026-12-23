@@ -72,6 +72,16 @@ public:
 	void process (const float* const* stemsPreMute, const Outputs&, int numSamples);
 	Controls& controls();
 
+	// The ambisonic order the deck renders, 1 to 3 (clamped; 3 until set): B-format and aux carry its
+	// (order+1)^2 first ACN channels, bit for bit those of order 3, the rest are 0.0f. Any thread; from the
+	// next block on. The beds still encode order 3 and are cut (they are one gain per channel and block).
+	void setOrder (int order);
+	int order() const;
+	// The order the phones decoder reads, with IEM's own filters for it; not above order() to be of use.
+	// Message thread: IEM builds the filters here, and a block of the phones meanwhile is silent.
+	void setPhonesOrder (int order);
+	int phonesOrder() const { return phonesOrderNow; }
+
 	Timing timing() const;
 	DecoderRuns decoderRuns() const;
 	void resetTiming();
@@ -83,6 +93,7 @@ private:
 	struct Clock { std::int64_t ticks = 0; };
 
 	DeckSpatial();
+	void followOrder();
 	void readControls();
 	void processChunk (const float* const* stemsPreMute, const Outputs&, int offset, int count);
 	bool stands (const float* const* stemsPreMute, int offset, int count) const;
@@ -101,6 +112,10 @@ private:
 
 	Controls state;
 	bool deckPlaying = true;   // state.playing, as read for this chunk
+	std::atomic<int> orderAsked { spatial::order };
+	int encodedOrder = spatial::order;                    // as read for this chunk
+	int activeChannels = spatial::bformatChannels;        // its channels
+	int phonesOrderNow = spatial::order;
 	std::array<std::unique_ptr<Stem>, stems> stemNodes;
 	std::unique_ptr<SteadyBed> mainBed, cueBed, auxBed;
 	std::unique_ptr<a3::IemNode> phonesDecoder;

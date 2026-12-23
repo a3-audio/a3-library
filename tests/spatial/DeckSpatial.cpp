@@ -966,3 +966,112 @@ TEST (DeckSpatial, TwoDeckBinauralCueEqualsPhonesCueOnly)
 	for (size_t side = 0; side < 2; ++side)
 		EXPECT_TRUE (exactlySilent (silent.binauralCue[side])) << side;
 }
+
+// setOrder: the deck's B-format and aux are order 3's first (order+1)^2 channels bit for bit, the rest 0.0f.
+TEST (DeckSpatial, ALowerOrderIsTheFirstChannelsOfOrderThree)
+{
+	juce::ScopedJuceInitialiser_GUI juceInitialiser;
+	const auto in = noiseOnAllStems();
+	const auto setUp = [] (DeckSpatial::Controls& c) { busyDeck (c); c.aux[0] = 0.6f; };
+	const auto three = render (*preparedDeck (block, setUp), in);
+	for (const int order : { 2, 1 })
+	{
+		auto deck = preparedDeck (block, setUp);
+		EXPECT_EQ (deck->order(), 3) << "until set";
+		deck->setOrder (order);
+		EXPECT_EQ (deck->order(), order);
+		const auto out = render (*deck, in);
+		for (int c = 0; c < spatial::bformatChannels; ++c)
+		{
+			const auto channel = (size_t) c;
+			if (c < (order + 1) * (order + 1))
+			{
+				EXPECT_GT (rmsDb (three.bformat[channel], settled), -100.0) << "channel " << c;
+				EXPECT_EQ (maxDifference (out.bformat[channel], three.bformat[channel]), 0.0f) << "order " << order << ", channel " << c;
+				EXPECT_EQ (maxDifference (out.aux[channel], three.aux[channel]), 0.0f) << "order " << order << ", aux " << c;
+			}
+			else
+			{
+				EXPECT_TRUE (exactlySilent (out.bformat[channel])) << "order " << order << ", channel " << c;
+				EXPECT_TRUE (exactlySilent (out.aux[channel])) << "order " << order << ", aux " << c;
+			}
+		}
+	}
+}
+
+// Changed while the deck plays, up or down: the next block is what a deck of that order plays there.
+TEST (DeckSpatial, TheOrderChangesBetweenBlocksWhilePlaying)
+{
+	juce::ScopedJuceInitialiser_GUI juceInitialiser;
+	const auto in = noiseOnAllStems();
+	const auto three = render (*preparedDeck (block, busyDeck), in);
+	auto deck = preparedDeck (block, busyDeck);
+	const int down = 100 * block, up = 200 * block;
+	RenderOptions options;
+	options.beforeCall = [&] (int first)
+	{
+		if (first == down)
+			deck->setOrder (1);
+		if (first == up)
+			deck->setOrder (3);
+	};
+	const auto out = render (*deck, in, options);
+	for (size_t c = 0; c < out.bformat.size(); ++c)
+	{
+		EXPECT_EQ (maxDifference (out.bformat[c], three.bformat[c], 0, down), 0.0f) << "channel " << c;
+		EXPECT_EQ (maxDifference (out.bformat[c], three.bformat[c], up), 0.0f) << "channel " << c;
+		if (c < 4)
+			EXPECT_EQ (maxDifference (out.bformat[c], three.bformat[c], down, up), 0.0f) << "channel " << c;
+		else
+			EXPECT_TRUE (exactlySilent (out.bformat[c], down, up)) << "channel " << c;
+	}
+}
+
+TEST (DeckSpatial, AnOrderOutsideOneToThreeIsClamped)
+{
+	juce::ScopedJuceInitialiser_GUI juceInitialiser;
+	auto deck = preparedDeck();
+	deck->setOrder (0);
+	EXPECT_EQ (deck->order(), 1);
+	deck->setOrder (7);
+	EXPECT_EQ (deck->order(), 3);
+	deck->setPhonesOrder (0);
+	EXPECT_EQ (deck->phonesOrder(), 1);
+	deck->setPhonesOrder (7);
+	EXPECT_EQ (deck->phonesOrder(), 3);
+}
+
+// The phones at an order of their own: IEM's BinauralDecoder at that order on the deck's B-format, whether it
+// was set before prepare or on a playing deck, and whatever order above it the deck renders.
+TEST (DeckSpatial, ThePhonesDecodeAtTheirOwnOrder)
+{
+	juce::ScopedJuceInitialiser_GUI juceInitialiser;
+	const auto in = noiseOnAllStems();
+	const auto setUp = [] (DeckSpatial::Controls& c) { busyDeck (c); c.phonesMix = 1.0f; c.phonesLevel = 1.0f; };
+	for (const int order : { 2, 1 })
+	{
+		juce::String error;
+		auto before = DeckSpatial::create (error);
+		setUp (before->controls());
+		before->setPhonesOrder (order);
+		before->prepare (rate, block);
+		const auto out = render (*before, in);
+		const auto reference = decoderReference (out.bformat, order);
+		const auto third = decoderReference (out.bformat, 3);
+
+		auto playing = preparedDeck (block, setUp);
+		RenderOptions options;
+		const int change = 100 * block;
+		options.beforeCall = [&] (int first) { if (first == change) playing->setPhonesOrder (order); };
+		const auto changed = render (*playing, in, options);
+		for (size_t side = 0; side < 2; ++side)
+		{
+			EXPECT_GT (rmsDb (out.phones[side], settled), -40.0);
+			EXPECT_LE (maxDifference (out.phones[side], reference[side]), 1e-5f) << "order " << order << ", side " << side;
+			EXPECT_GT (maxDifference (reference[side], third[side], settled), 1e-3f) << "the orders sound different";
+			EXPECT_LE (maxDifference (changed.phones[side], reference[side], change + settled), 1e-5f)
+			    << "changed to order " << order << ", side " << side;
+			EXPECT_GT (maxDifference (out.bformat[9], silence ((int) out.bformat[9].size())), 1e-3f) << "the deck stays at order 3";
+		}
+	}
+}
