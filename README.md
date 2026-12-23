@@ -17,7 +17,7 @@ This repository ships no package of its own; its code is compiled into `a3-core-
 
 | Target | What | Links |
 |---|---|---|
-| `a3-engine-core` | `Laws`, `PurestGain`, `SmoothEQ3`, `Isolator3` (Airwindows rebuilds), `Meters`, `Biquad.h`, `SilenceFade.h`, `ControlBlock.h` | nothing (plain C++) |
+| `a3-engine-core` | `Laws`, `PurestGain`, `GainStage` (a volume: PurestGain and exact silence at 0), `SmoothEQ3`, `Isolator3` (Airwindows rebuilds), `Meters`, `Biquad.h`, `SilenceFade.h`, `ControlBlock.h` | nothing (plain C++) |
 | `a3-strip` | the mixer channel DSP as the Core runs it: `DjFilter`, `ChannelStrip` (the analog channel), `DeckStrip` (a deck's 16-channel B-format channel) | `a3-engine-core`, the JUCE target (juce_dsp) |
 | `a3-delay` | `DelayParameters`: the delay page's values as DualDelay's | nothing (plain C++) |
 | `a3-links` | `LinkMap`, `LinkPlan`, `JackLinker` | the JUCE target (juce_core), libjack |

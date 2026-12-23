@@ -34,6 +34,9 @@ public:
         }
     }
 
+    // Closed and at rest: process writes true zeros.
+    bool closed() const { return ! open && level == 0.0f; }
+
     void process (float* const* io, int numSamples, int numChannels = 2)
     {
         const float target = open ? 1.0f : 0.0f;

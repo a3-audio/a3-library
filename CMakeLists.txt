@@ -50,7 +50,7 @@ endif()
 
 # The airwindows-derived gain laws and the strip's plain units (SmoothEQ3, Isolator3, the meters,
 # with the header-only Biquad and SilenceFade): plain C++, no JUCE.
-add_library(a3-engine-core STATIC src/a3-engine/Laws.cpp src/a3-engine/PurestGain.cpp
+add_library(a3-engine-core STATIC src/a3-engine/Laws.cpp src/a3-engine/PurestGain.cpp src/a3-engine/GainStage.cpp
     src/a3-engine/SmoothEQ3.cpp src/a3-engine/Isolator3.cpp src/a3-engine/Meters.cpp)
 # Both roots: "a3-engine/Laws.h" and, for the consumer's engine code beside it, "Laws.h".
 target_include_directories(a3-engine-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/src/a3-engine)

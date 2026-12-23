@@ -20,7 +20,7 @@ target_include_directories(a3-library-reference PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/reference/shim)
 target_compile_options(a3-library-reference PRIVATE -w)   # upstream code, unchanged
 
-add_executable(a3-library-tests Laws.cpp PurestGain.cpp DelayParameters.cpp LinkMap.cpp LinkPlan.cpp
+add_executable(a3-library-tests Laws.cpp PurestGain.cpp GainStage.cpp DelayParameters.cpp LinkMap.cpp LinkPlan.cpp
     JuceEnvironment.cpp IemCompileTrial.cpp IemNode.cpp Layout.cpp AllRadDesign.cpp ZoneNoise.cpp DualDelay.cpp
     SpatialLaw.cpp Buses.cpp ZoneFiles.cpp ZoneDecoder.cpp JackFormat.cpp JackOutput.cpp
     SmoothEQ3.cpp Isolator3.cpp Meters.cpp DjFilter.cpp ChannelStrip.cpp DeckStrip.cpp)
