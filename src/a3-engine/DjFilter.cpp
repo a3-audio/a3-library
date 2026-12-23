@@ -52,8 +52,59 @@ void DjFilter::reset()
     lastResonance = lastCutoff = -1.0f;
 }
 
+void DjFilter::setWeights (bool on, bool useLadder)
+{
+    svfWeight.setTargetValue (on && ! useLadder ? 1.0f : 0.0f);
+    ladderWeight.setTargetValue (on && useLadder ? 1.0f : 0.0f);
+}
+
+bool DjFilter::resting() const
+{
+    return ! svfWeight.isSmoothing() && ! ladderWeight.isSmoothing()
+        && svfWeight.getTargetValue() == 0.0f && ladderWeight.getTargetValue() == 0.0f;
+}
+
+void DjFilter::clearFilters()
+{
+    svf.reset();
+    ladder.reset();
+    lastCutoff = lastResonance = -1.0f;
+}
+
+void DjFilter::latchBipolar (const FilterControls& controls)
+{
+    const auto knob = laws::bipolarFilter ((double) controls.frequency.load (std::memory_order_relaxed));
+    const float hz = (float) std::min (knob.hz, maxCutoffOfRate * sampleRate);
+    const float r = (float) laws::filterResonance ((double) controls.resonance.load (std::memory_order_relaxed));
+    const bool useLadder = ! svfOnly && controls.kind.load (std::memory_order_relaxed) == (int) FilterKind::ladder;
+
+    if (! initialised || (knob.on && resting()))
+    {
+        highPass = requestedHighPass = knob.highPass;
+        applyMode();
+        cutoff.setCurrentAndTargetValue (hz);
+        ladder.setCutoffFrequencyHz (hz);
+        clearFilters();
+        dipGain.setCurrentAndTargetValue (1.0f);
+        resonance.setCurrentAndTargetValue (r);
+        initialised = true;
+    }
+    // In the centre the filter fades out where it stands: its side and its cutoff stay.
+    requestedHighPass = knob.on ? knob.highPass : highPass;
+    newSideHz = hz;
+    if (knob.on && requestedHighPass == highPass)
+        cutoff.setTargetValue (hz);
+    dipGain.setTargetValue (requestedHighPass == highPass ? 1.0f : 0.0f);
+    resonance.setTargetValue (r);
+    setWeights (knob.on, useLadder);
+}
+
 void DjFilter::latch (bool on, const FilterControls& controls)
 {
+    bipolar = controls.law.load (std::memory_order_relaxed) == (int) FilterLaw::bipolar;
+    if (bipolar)
+        return latchBipolar (controls);
+
     const bool hp = controls.mode.load (std::memory_order_relaxed) != 0;
     const double hz = std::min (laws::filterCutoffHz (hp, (double) controls.frequency.load (std::memory_order_relaxed)),
                                 maxCutoffOfRate * sampleRate);
@@ -75,8 +126,7 @@ void DjFilter::latch (bool on, const FilterControls& controls)
     dipGain.setTargetValue (requestedHighPass == highPass ? 1.0f : 0.0f);
     cutoff.setTargetValue ((float) hz);
     resonance.setTargetValue (r);
-    svfWeight.setTargetValue (on && ! useLadder ? 1.0f : 0.0f);
-    ladderWeight.setTargetValue (on && useLadder ? 1.0f : 0.0f);
+    setWeights (on, useLadder);
 }
 
 void DjFilter::process (float* const* io, int numChannels, int numSamples, bool on, const FilterControls& controls)
@@ -114,9 +164,9 @@ void DjFilter::switchMode()
 {
     highPass = requestedHighPass;
     applyMode();
-    svf.reset();
-    ladder.reset();
-    lastCutoff = lastResonance = -1.0f;
+    if (bipolar)
+        cutoff.setCurrentAndTargetValue (newSideHz);
+    clearFilters();
     dipGain.setTargetValue (1.0f);
 }
 
@@ -172,12 +222,14 @@ void DjFilter::render (float* const* io, int count)
 
     for (int i = 0; i < count; ++i)
     {
+        const float dip = dips[(size_t) i];
+        const float wSvf = svfWeight.getNextValue() * dip, wLadder = ladderWeight.getNextValue() * dip;
+        if (bipolar && wSvf == 0.0f && wLadder == 0.0f)
+            continue;   // not even x + 0: a denormal and the sign of a zero would be lost
         if (cutoffs[(size_t) i] != lastCutoff)
             svf.setCutoffFrequency (lastCutoff = cutoffs[(size_t) i]);
         if (resonances[(size_t) i] != lastResonance)
             svf.setResonance (svfQ (lastResonance = resonances[(size_t) i]));
-        const float dip = dips[(size_t) i];
-        const float wSvf = svfWeight.getNextValue() * dip, wLadder = ladderWeight.getNextValue() * dip;
         for (int ch = 0; ch < active; ++ch)
         {
             const float x = io[ch][i];

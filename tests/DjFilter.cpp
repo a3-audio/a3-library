@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <vector>
 #include "DjFilter.h"
@@ -280,5 +281,212 @@ TEST (DjFilter, SixteenChannelsAreIdentical)
             const auto outNarrow = runFilter (narrow, two, c, true, 300);
             EXPECT_EQ (outWide.ch[(size_t) ch], outNarrow.ch[0]) << "channel " << ch;
         }
+    }
+}
+
+namespace
+{
+// Every control of the desk's law moved while it runs: the knob, high/low-pass, on/off, the resonance, the kind.
+std::vector<float> deskLawRun (int kind)
+{
+    const size_t frames = 40000;
+    auto in = fromSine (2, 180.0, frames, 0.3f);
+    const auto mid = a3test::sine (frames, 1300.0, rate, 0.2f), high = a3test::sine (frames, 7100.0, rate, 0.1f);
+    for (auto& channel : in.ch)
+        for (size_t i = 0; i < frames; ++i)
+            channel[i] += mid.l[i] + high.l[i];
+    a3::FilterControls c;
+    c.kind = kind;
+    a3::DjFilter f;
+    f.prepare (rate, 512, 2);
+    constexpr size_t block = 128;
+    for (size_t s = 0; s < frames; s += block)
+    {
+        const size_t n = std::min (block, frames - s), index = s / block;
+        c.frequency = 0.5f + 0.5f * (float) std::sin (0.05 * (double) index);
+        c.mode = (index / 40) % 2 == 0 ? 1 : 0;
+        c.resonance = (index / 25) % 2 == 0 ? 0.0f : 0.6f;
+        const bool on = (index / 70) % 3 != 2;
+        auto p = in.ptr (s);
+        f.process (p.data(), 2, (int) n, on, c);
+    }
+    return in.ch[0];
+}
+}
+
+// Core plays the desk's law (HP/LP key, on/off): its output, recorded before the bipolar law came in.
+TEST (DjFilter, TheDeskLawIsUnchanged)
+{
+    const std::vector<float> golden[] {
+        { 0.0188986361f, 0.00891444087f, 0.229617015f, -0.124699175f, -0.201189831f, 0.00260702311f, 0.391943276f,
+          -0.132417142f, 0.00371845439f, -0.523220599f, -0.286601454f, -0.197241127f, 0.197564542f, 0.0102718025f,
+          -0.376331955f, 0.449433565f, 0.231869504f, -0.10139744f, 0.316573679f, 0.257913321f },
+        { -0.0585143268f, 0.0243004262f, 0.227996618f, 0.0102912039f, -0.295887172f, -0.0943838432f, -0.080769062f,
+          -0.0910082161f, 0.116579175f, -0.523220599f, -0.286601454f, -0.197241127f, 0.197564542f, 0.193109393f,
+          -0.276867002f, -0.12477994f, 0.102640435f, -0.0834062248f, 0.000549077988f, 0.125163019f } };
+    for (int kind : { 0, 1 })
+    {
+        const auto out = deskLawRun (kind);
+        for (size_t row = 0; row < golden[kind].size(); ++row)
+            EXPECT_NEAR (out[1500 + 2003 * row], golden[kind][row], 1e-6) << "kind " << kind << ", row " << row;
+    }
+}
+
+namespace
+{
+using Knob = std::function<float (size_t frame)>;   // the bipolar FILTER knob over time
+
+std::vector<float> bipolarRun (const std::vector<float>& in, const Knob& knob, int block = 128)
+{
+    a3::FilterControls c;
+    c.law = (int) a3::FilterLaw::bipolar;
+    a3::DjFilter f;
+    f.prepare (rate, 512, 2);
+    Multi buf { { in, in } };
+    for (size_t s = 0; s < in.size(); s += (size_t) block)
+    {
+        c.frequency = knob (s);
+        auto p = buf.ptr (s);
+        f.process (p.data(), 2, (int) std::min ((size_t) block, in.size() - s), false, c);   // no on/off key: the knob is it
+    }
+    EXPECT_EQ (buf.ch[0], buf.ch[1]);
+    return buf.ch[0];
+}
+
+double largestStep (const std::vector<float>& x, size_t from = 1)
+{
+    double step = 0.0;
+    for (size_t i = from; i < x.size(); ++i)
+        step = std::max (step, (double) std::abs (x[i] - x[i - 1]));
+    return step;
+}
+
+constexpr size_t moveFrame = 22016;   // on the 128-frame grid
+
+Knob jump (float from, float to) { return [=] (size_t frame) { return frame < moveFrame ? from : to; }; }
+
+Knob turn (float from, float to, double seconds)
+{
+    return [=] (size_t frame) {
+        const double t = std::clamp (((double) frame - (double) moveFrame) / (seconds * rate), 0.0, 1.0);
+        return from + (to - from) * (float) t;
+    };
+}
+}
+
+TEST (DjFilter, BipolarLeftIsLowPassRightIsHighPass)
+{
+    const size_t frames = 44100;
+    const auto levelDb = [&] (double hz, float knob) {
+        const auto in = a3test::sine (frames, hz, rate, 0.5f).l;
+        return 20.0 * std::log10 (rmsTail (bipolarRun (in, jump (knob, knob)), 22050) / rmsTail (in, 22050));
+    };
+    EXPECT_LT (levelDb (5000.0, 0.2f), -20.0);
+    EXPECT_GT (levelDb (60.0, 0.2f), -1.0);
+    EXPECT_LT (levelDb (60.0, 0.8f), -20.0);
+    EXPECT_GT (levelDb (5000.0, 0.8f), -1.0);
+}
+
+// Bit for bit, not "nearly": the sign of a zero and a denormal come through too.
+TEST (DjFilter, BipolarCentreIsBitExact)
+{
+    auto in = a3test::noise (44100, 0.9f, 7).l;
+    in[30000] = -0.0f;
+    in[30001] = 1e-40f;
+    const auto sameBits = [] (float a, float b) { return std::memcmp (&a, &b, sizeof a) == 0; };
+    for (float knob : { 0.5f, 0.49f, 0.51f })
+    {
+        const auto out = bipolarRun (in, jump (knob, knob));
+        for (size_t i = 0; i < in.size(); ++i)
+            ASSERT_TRUE (sameBits (out[i], in[i])) << "knob " << knob << " at " << i;
+    }
+    for (float from : { 0.0f, 0.3f, 0.7f, 1.0f })
+    {
+        const auto out = bipolarRun (in, jump (from, 0.5f));
+        EXPECT_FALSE (sameBits (out[moveFrame - 1], in[moveFrame - 1])) << "it filtered before";
+        for (size_t i = moveFrame + 441; i < in.size(); ++i)   // 10 ms later
+            ASSERT_TRUE (sameBits (out[i], in[i])) << "from " << from << " at " << i;
+    }
+}
+
+TEST (DjFilter, BipolarCrossingTheCentreHasNoStepAndNoHole)
+{
+    const auto in = a3test::sine (66150, 1000.0, rate, 0.5f).l;
+    constexpr size_t window = 441;   // ten periods, 10 ms
+    for (double seconds : { 0.0, 0.02, 0.05, 0.5 })
+        for (bool rightwards : { true, false })
+        {
+            const auto out = bipolarRun (in, turn (rightwards ? 0.4f : 0.6f, rightwards ? 0.6f : 0.4f, seconds));
+            EXPECT_LE (largestStep (out, 8000), 1.1 * largestStep (in)) << seconds << " s, rightwards " << rightwards;
+            for (size_t at = 8000; at + window <= out.size(); at += 50)
+            {
+                double sum = 0.0;
+                for (size_t i = at; i < at + window; ++i)
+                    sum += (double) out[i] * out[i];
+                const double db = 10.0 * std::log10 (sum / (double) window / (0.5 * 0.5 / 2.0));
+                ASSERT_GT (db, -1.0) << seconds << " s, rightwards " << rightwards << ", at " << at;
+            }
+        }
+}
+
+TEST (DjFilter, BipolarMovesAreClickFree)
+{
+    const auto in = a3test::sine (44100, 200.0, rate, 0.5f).l;
+    struct Move { float from, to; };
+    for (const auto& move : { Move { 0.0f, 1.0f }, { 1.0f, 0.0f }, { 0.5f, 0.0f }, { 0.5f, 1.0f }, { 0.0f, 0.5f }, { 1.0f, 0.5f } })
+        for (double seconds : { 0.0, 0.03 })
+            EXPECT_LE (largestStep (bipolarRun (in, turn (move.from, move.to, seconds)), 8000), 2.0 * largestStep (in))
+                << move.from << " to " << move.to << " in " << seconds << " s";
+}
+
+namespace
+{
+constexpr size_t fade = 441;   // 10 ms
+
+// From `start` on: a high-pass at the knob's right end, its state clear, fading in from dry over 10 ms.
+void expectHighPassFadesInFrom (size_t start, const std::vector<float>& in, const std::vector<float>& out)
+{
+    juce::dsp::StateVariableTPTFilter<float> highPass;
+    highPass.prepare ({ rate, 512, 1 });
+    highPass.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+    highPass.setCutoffFrequency ((float) a3::laws::bipolarFilter (1.0).hz);
+    highPass.setResonance (0.7071f);
+    for (size_t i = 0; i < 3 * fade; ++i)
+    {
+        const float x = in[start + i];
+        const float weight = std::min (1.0f, (float) (i + 1) / (float) fade);
+        ASSERT_NEAR (out[start + i], x + weight * (highPass.processSample (0, x) - x), 1e-4) << i;
+    }
+}
+}
+
+// End to end the other way: 10 ms out through dry, then the new side fades in at its own cutoff from the first
+// sample. A glide there would sweep through the whole spectrum.
+TEST (DjFilter, BipolarASideChangeStartsAtTheNewCutoff)
+{
+    const auto in = a3test::sine (44100, 1000.0, rate, 0.5f).l;
+    expectHighPassFadesInFrom (moveFrame + fade, in, bipolarRun (in, jump (0.0f, 1.0f)));
+}
+
+// Low-pass before, now resting in the centre: nothing of the old side is heard, so there is no dip to wait for.
+TEST (DjFilter, BipolarFromTheCentreStartsOnTheNewSideAtOnce)
+{
+    const auto in = a3test::sine (44100, 100.0, rate, 0.5f).l;
+    expectHighPassFadesInFrom (moveFrame, in, bipolarRun (in, [] (size_t frame) {
+        return frame < 8000 ? 0.0f : frame < moveFrame ? 0.5f : 1.0f;
+    }));
+}
+
+TEST (DjFilter, BipolarDoesNotDependOnTheBlockSize)
+{
+    const auto in = a3test::noise (44100, 0.5f, 11).l;
+    // Moves at multiples of 1280 only, a boundary of every block below.
+    const Knob knob = [] (size_t frame) { constexpr float at[] { 0.5f, 0.1f, 0.9f, 0.5f, 0.7f, 0.3f }; return at[(frame / 1280) % 6]; };
+    const auto reference = bipolarRun (in, knob, 64);
+    for (int block : { 128, 256, 160 })
+    {
+        const auto out = bipolarRun (in, knob, block);
+        for (size_t i = 0; i < in.size(); ++i)
+            ASSERT_NEAR (out[i], reference[i], 1e-6) << "block " << block << " at " << i;
     }
 }
