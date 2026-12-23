@@ -34,6 +34,11 @@ void DeckStrip::reset()
     grid.reset();
 }
 
+void DeckStrip::setActiveChannels (int count)
+{
+    active = std::clamp (count, 1, channels);
+}
+
 void DeckStrip::latchControls (const StripControls& controls)
 {
     const auto load = [] (const std::atomic<float>& a) { return (double) a.load (std::memory_order_relaxed); };
@@ -62,14 +67,18 @@ void DeckStrip::process (const float* const* in16, const DeckTaps& taps, int num
     for (int offset = 0; offset < numSamples; offset += maxBlock)
     {
         const int chunk = std::min (maxBlock, numSamples - offset);
+        for (int ch = active; ch < channels; ++ch)
+            for (float* tap : { taps.preVolume[ch], taps.postVolume[ch] })
+                if (tap != nullptr)
+                    std::fill (tap + offset, tap + offset + chunk, 0.0f);
         grid.advance (chunk,
                       [&] { latchControls (controls); },
                       [&] (int begin, int count)
                       {
                           const int at = offset + begin;
                           const float* in[channels];
-                          DeckTaps part;
-                          for (int ch = 0; ch < channels; ++ch)
+                          DeckTaps part {};
+                          for (int ch = 0; ch < active; ++ch)
                           {
                               in[ch] = in16[ch] + at;
                               part.preVolume[ch] = taps.preVolume[ch] != nullptr ? taps.preVolume[ch] + at : nullptr;
@@ -83,14 +92,14 @@ void DeckStrip::process (const float* const* in16, const DeckTaps& taps, int num
 void DeckStrip::processStretch (const float* const* in, const DeckTaps& taps, int count, const StripControls& controls)
 {
     float* xs[channels];
-    for (int ch = 0; ch < channels; ++ch)
+    for (int ch = 0; ch < active; ++ch)
     {
         xs[ch] = x[(size_t) ch].data();
         std::copy (in[ch], in[ch] + count, xs[ch]);
     }
     const auto copyTo = [&] (float* const* taps16)
     {
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < active; ++ch)
             if (taps16[ch] != nullptr)
                 std::copy (xs[ch], xs[ch] + count, taps16[ch]);
     };
@@ -100,18 +109,18 @@ void DeckStrip::processStretch (const float* const* in, const DeckTaps& taps, in
         meter.push (w, count);
     };
 
-    trim.process (xs, count, channels);
-    eq.process (xs, count, channels);
-    gainSilence.process (xs, count, channels);
+    trim.process (xs, count, active);
+    eq.process (xs, count, active);
+    gainSilence.process (xs, count, active);
     pushW (pre);
 
     if (sharedFilter != nullptr)
-        filter.process (xs, channels, count, controls.filterOn.load (std::memory_order_relaxed) >= 0.5f, *sharedFilter);
-    gainSilenceAfterFilter.process (xs, count, channels);
+        filter.process (xs, active, count, controls.filterOn.load (std::memory_order_relaxed) >= 0.5f, *sharedFilter);
+    gainSilenceAfterFilter.process (xs, count, active);
     copyTo (taps.preVolume);
 
-    volume.process (xs, count, channels);
-    volumeSilence.process (xs, count, channels);
+    volume.process (xs, count, active);
+    volumeSilence.process (xs, count, active);
     copyTo (taps.postVolume);
     pushW (post);
 }

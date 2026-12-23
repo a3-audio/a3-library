@@ -205,6 +205,44 @@ TEST (DeckStrip, FilterKindChangesNothing)
     }
 }
 
+// An order's first channels alone: bit for bit what they are with all 16, the taps past them 0.
+TEST (DeckStrip, FewerActiveChannelsPlayTheSameAndTheRestIsZero)
+{
+    const auto in = noise16 (20000, 0.3f, 11);
+    const auto configure = [] (Fixture& f)
+    {
+        f.controls.gain = 0.8f;
+        f.controls.volume = 0.7f;
+        f.controls.eqHigh = 0.8f; f.controls.eqLow = 0.3f;
+        f.controls.filterOn = 1.0f;
+        f.filter.frequency = 0.4f;
+    };
+    Fixture whole;
+    configure (whole);
+    const auto all = run (whole.strip, in, whole.controls, { 128, 61, 512 });
+    for (const int active : { 9, 4 })
+    {
+        Fixture f;
+        configure (f);
+        f.strip.setActiveChannels (active);
+        const auto out = run (f.strip, in, f.controls, { 128, 61, 512 });
+        for (int c = 0; c < ch16; ++c)
+        {
+            const auto channel = (size_t) c;
+            if (c < active)
+            {
+                EXPECT_EQ (maxAbsDiff (out.post[channel], all.post[channel]), 0.0f) << active << " active, post " << c;
+                EXPECT_EQ (maxAbsDiff (out.pre[channel], all.pre[channel]), 0.0f) << active << " active, pre " << c;
+            }
+            else
+            {
+                EXPECT_TRUE (allZero (out.post[channel], 0)) << active << " active, post " << c;
+                EXPECT_TRUE (allZero (out.pre[channel], 0)) << active << " active, pre " << c;
+            }
+        }
+    }
+}
+
 TEST (DeckStrip, UnpreparedZeroFillsTheTaps)
 {
     a3::StripControls controls;

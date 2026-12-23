@@ -36,6 +36,7 @@ public:
     void setSvfOnly (bool only) { svfOnly = only; }
     void prepare (double sampleRate, int maxBlock, int numChannels);   // allocates
     void reset();   // clears the filter state, no allocation; the controls are re-latched
+    // The first numChannels of those prepared (fewer: a B-format of a lower order); more than prepared: nothing.
     void process (float* const* io, int numChannels, int numSamples, bool on, const FilterControls& controls);
 
 private:
@@ -50,6 +51,7 @@ private:
 
     double sampleRate = 44100.0;
     int maxBlock = 0, channels = 0;
+    int active = 0;   // of them, in the current process call
     bool svfOnly = false, initialised = false, highPass = true, requestedHighPass = true;
     float lastResonance = -1.0f, lastCutoff = -1.0f;
     ControlGrid grid;

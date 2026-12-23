@@ -82,20 +82,21 @@ void DjFilter::latch (bool on, const FilterControls& controls)
 void DjFilter::process (float* const* io, int numChannels, int numSamples, bool on, const FilterControls& controls)
 {
     juce::ScopedNoDenormals noDenormals;
-    if (maxBlock == 0 || numChannels != channels)
+    if (maxBlock == 0 || numChannels > channels)
         return;   // not prepared for this width
+    active = numChannels;
     for (int offset = 0; offset < numSamples; offset += maxBlock)
     {
         const int chunk = std::min (maxBlock, numSamples - offset);
         float* chunkIo[maxChannels];
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < active; ++ch)
             chunkIo[ch] = io[ch] + offset;
         grid.advance (chunk,
                       [&] { latch (on, controls); },
                       [&] (int begin, int count)
                       {
                           float* part[maxChannels];
-                          for (int ch = 0; ch < channels; ++ch)
+                          for (int ch = 0; ch < active; ++ch)
                               part[ch] = chunkIo[ch] + begin;
                           processChunk (part, count);
                       });
@@ -135,7 +136,7 @@ void DjFilter::processChunk (float* const* io, int count)
             ++length;
         }
         float* part[maxChannels];
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < active; ++ch)
             part[ch] = io[ch] + done;
         render (part, length);
         if (bottomedOut)
@@ -157,13 +158,13 @@ void DjFilter::render (float* const* io, int count)
             ladder.setResonance (ladderMaxResonance * resonances[(size_t) done]);
         }
         float* planes[maxChannels];
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < active; ++ch)
         {
             float* out = ladderOut.data() + (size_t) ch * (size_t) maxBlock + done;
             std::copy (io[ch] + done, io[ch] + done + len, out);
             planes[ch] = out;
         }
-        juce::dsp::AudioBlock<float> block (planes, (size_t) channels, (size_t) len);
+        juce::dsp::AudioBlock<float> block (planes, (size_t) active, (size_t) len);
         ladder.process (juce::dsp::ProcessContextReplacing<float> (block));
         done += len;
         ladderPhase = (ladderPhase + len) % ladderSubBlock;
@@ -177,7 +178,7 @@ void DjFilter::render (float* const* io, int count)
             svf.setResonance (svfQ (lastResonance = resonances[(size_t) i]));
         const float dip = dips[(size_t) i];
         const float wSvf = svfWeight.getNextValue() * dip, wLadder = ladderWeight.getNextValue() * dip;
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < active; ++ch)
         {
             const float x = io[ch][i];
             const float filteredSvf = svf.processSample (ch, x);

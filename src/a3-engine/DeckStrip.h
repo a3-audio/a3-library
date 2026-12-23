@@ -38,6 +38,9 @@ public:
     void setSharedFilter (const FilterControls* controls) { sharedFilter = controls; }   // before prepare
     void prepare (double sampleRate, int maxBlock);   // allocates; the only call that may
     void reset();                                      // clears EQ and filter state (before a fade-in)
+    // How many of the 16 the strip works on, from the first (4, 9 or 16: an order's channels; 16 until
+    // set): those are bit for bit what they are with 16, the taps past them are 0. On the audio thread.
+    void setActiveChannels (int count);
     void process (const float* const* in16, const DeckTaps& taps, int numSamples, const StripControls& controls);
     StripMeter preMeterW();    // RMS now, peak since the last call (the call takes it)
     StripMeter postMeterW();
@@ -55,6 +58,7 @@ private:
     ControlGrid grid;
     double sampleRate = 44100.0;
     int maxBlock = 0;
+    int active = channels;
     std::array<std::vector<float>, channels> x;
 };
 }
