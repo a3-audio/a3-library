@@ -47,6 +47,17 @@ double mixWeight (double phonesMix);
 // so v runs log 20 Hz..20 kHz: 20 * 1000^v.
 double filterCutoffHz (bool highPass, double control);
 
+// The one-knob DJ filter: centre off, left low-pass, right high-pass. Beside the dead zone each side is
+// fully open (20 kHz, 20 Hz), so the filter comes in without a step; from there even in octaves to
+// filterCutoffHz's far end (80 Hz, 5 kHz). In the dead zone: off, and the open end of that half. NaN is the centre.
+constexpr double bipolarDeadZone = 0.02;   // to each side of 0.5
+struct BipolarFilter
+{
+    bool on = false, highPass = false;
+    double hz = 0.0;
+};
+BipolarFilter bipolarFilter (double control);
+
 // Core's slope_fx_res (identity) -> 0..1; the filter maps it to its own Q.
 double filterResonance (double control);
 

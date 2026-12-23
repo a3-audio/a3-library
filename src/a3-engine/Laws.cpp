@@ -99,6 +99,19 @@ double filterCutoffHz (bool highPass, double control)
     return filterLowestHz * std::pow (filterSpan, normalised);
 }
 
+BipolarFilter bipolarFilter (double control)
+{
+    const double x = std::isnan (control) ? 0.5 : clamp01 (control);
+    const double fromCentre = std::abs (x - 0.5);
+    const bool highPass = x > 0.5;
+    const double openHz = highPass ? filterLowestHz : filterLowestHz * filterSpan;
+    if (fromCentre <= bipolarDeadZone)
+        return { false, highPass, openHz };
+
+    const double travel = (fromCentre - bipolarDeadZone) / (0.5 - bipolarDeadZone);
+    return { true, highPass, openHz * std::pow (filterCutoffHz (highPass, 1.0) / openHz, travel) };
+}
+
 double filterResonance (double control)
 {
     return clamp01 (control);

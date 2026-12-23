@@ -229,3 +229,55 @@ TEST (Laws, StageGainIsWhatPurestGainSettlesOn)
         EXPECT_NEAR (l.back(), a3::laws::stageGain (c), 1e-5) << c;
     }
 }
+
+TEST (Laws, BipolarFilterIsOffInTheDeadZone)
+{
+    constexpr double edge = a3::laws::bipolarDeadZone;
+    for (double x : { 0.5 - 0.99 * edge, 0.5 - 0.5 * edge, 0.5, 0.5 + 0.5 * edge, 0.5 + 0.99 * edge })
+        EXPECT_FALSE (a3::laws::bipolarFilter (x).on) << x;
+    EXPECT_TRUE (a3::laws::bipolarFilter (0.5 - 1.01 * edge).on);
+    EXPECT_TRUE (a3::laws::bipolarFilter (0.5 + 1.01 * edge).on);
+    EXPECT_FALSE (a3::laws::bipolarFilter (std::nan ("")).on) << "garbage is the centre, not a closed low pass";
+}
+
+TEST (Laws, BipolarFilterOpensFullyBesideIt)
+{
+    constexpr double beside = a3::laws::bipolarDeadZone + 1e-9;
+    const auto left = a3::laws::bipolarFilter (0.5 - beside), right = a3::laws::bipolarFilter (0.5 + beside);
+    EXPECT_FALSE (left.highPass);
+    EXPECT_NEAR (left.hz, 20000.0, 0.1);
+    EXPECT_TRUE (right.highPass);
+    EXPECT_NEAR (right.hz, 20.0, 0.1);
+    EXPECT_NEAR (a3::laws::bipolarFilter (0.499).hz, 20000.0, 1e-6) << "open in the dead zone too: it fades out from there";
+    EXPECT_NEAR (a3::laws::bipolarFilter (0.501).hz, 20.0, 1e-9);
+}
+
+TEST (Laws, BipolarFilterEndsAtCoresLimits)
+{
+    for (double x : { 0.0, -1.0 })
+        EXPECT_NEAR (a3::laws::bipolarFilter (x).hz, a3::laws::filterCutoffHz (false, 1.0), 1e-9) << x;
+    for (double x : { 1.0, 7.0 })
+        EXPECT_NEAR (a3::laws::bipolarFilter (x).hz, a3::laws::filterCutoffHz (true, 1.0), 1e-9) << x;
+}
+
+// Rising from left to right on both sides, even in octaves.
+TEST (Laws, BipolarFilterIsMonotonicAndEvenInOctaves)
+{
+    for (bool right : { false, true })
+    {
+        double previous = 0.0, firstRatio = 0.0;
+        for (int i = 0; i <= 40; ++i)
+        {
+            const double x = (right ? 0.525 : 0.0) + 0.475 * i / 40.0;
+            const auto f = a3::laws::bipolarFilter (x);
+            EXPECT_TRUE (f.on) << x;
+            EXPECT_EQ (f.highPass, right) << x;
+            EXPECT_GT (f.hz, previous) << x;
+            if (i == 1)
+                firstRatio = f.hz / previous;
+            if (i > 1)
+                EXPECT_NEAR (f.hz / previous, firstRatio, 1e-6) << x;
+            previous = f.hz;
+        }
+    }
+}
